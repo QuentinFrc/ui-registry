@@ -43,7 +43,7 @@ export default async function GuideRegistryItemPage({ params }: PageProps) {
 
       <h2 id="installation">Installation</h2>
       <DocsCodeBlock
-        code={`pnpm dlx shadcn@latest add ${GUIDE_INSTALL_BASE}/${item.name}`}
+        code={`pnpm dlx shadcn@latest add ${GUIDE_INSTALL_BASE}/${item.name}.json`}
         language="sh"
       />
 

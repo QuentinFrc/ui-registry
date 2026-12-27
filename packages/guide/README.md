@@ -9,8 +9,8 @@ Guide users through your UI: steps anchored on elements, ordered into guides tha
 ```sh
 pnpm add @ui-registries/guide
 # Optional: the shadcn frames (files you own once installed)
-pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/tour-frame
-pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/guide-spotlight
+pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/tour-frame.json
+pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/guide-spotlight.json
 ```
 
 ## Usage
@@ -161,8 +161,8 @@ The shadcn registry ships the visible parts for base-nova (Base UI), built on th
 | `next-router-adapter` | `nextRouterAdapter({ router, pathname })` for the App Router. |
 
 ```sh
-pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/welcome-dialog
-pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/next-router-adapter
+pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/welcome-dialog.json
+pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/next-router-adapter.json
 ```
 
 ```tsx
