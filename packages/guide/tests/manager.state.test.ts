@@ -25,7 +25,7 @@ describe("manager state", () => {
   it("starts empty then hydrated", async () => {
     const { manager } = await threeStepGuide();
     expect(manager.getState()).toEqual({
-      runs: [],
+      run: null,
       records: { tour: null },
       hydrated: true,
     });
@@ -55,26 +55,26 @@ describe("manager state", () => {
     const { manager } = await threeStepGuide();
     manager.start("tour");
     await flush();
-    expect(manager.next("tour")).toBe(true);
+    expect(manager.next()).toBe(true);
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       index: 1,
       step: { id: "b" },
     });
-    expect(manager.prev("tour")).toBe(true);
+    expect(manager.prev()).toBe(true);
     await flush();
     expect(runOf(manager, "tour")?.index).toBe(0);
-    expect(manager.prev("tour")).toBe(false);
-    expect(manager.goTo("tour", "c")).toBe(true);
+    expect(manager.prev()).toBe(false);
+    expect(manager.goTo("c")).toBe(true);
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       index: 2,
       step: { id: "c" },
     });
-    expect(manager.goTo("tour", "unknown")).toBe(false);
-    expect(manager.next("tour")).toBe(true);
+    expect(manager.goTo("unknown")).toBe(false);
+    expect(manager.next()).toBe(true);
     await flush();
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
     expect(manager.getState().records.tour).toMatchObject({
       status: "completed",
     });
@@ -92,14 +92,14 @@ describe("manager state", () => {
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.step).toBeNull();
-    expect(manager.prev("tour")).toBe(false);
-    manager.next("tour");
+    expect(manager.prev()).toBe(false);
+    manager.next();
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "active",
       index: 1,
     });
-    manager.next("tour");
+    manager.next();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "transitioning",
       step: { id: "b" },
@@ -117,7 +117,7 @@ describe("manager state", () => {
     });
     const { manager } = await setup({ guides: [guide], fake });
     manager.start("tour", { from: "b" });
-    expect(manager.prev("tour")).toBe(true);
+    expect(manager.prev()).toBe(true);
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "active",
@@ -128,12 +128,12 @@ describe("manager state", () => {
   it("ignores unknown guides and missing runs", async () => {
     const { manager } = await threeStepGuide();
     expect(manager.start("nope")).toBe(false);
-    expect(manager.next("tour")).toBe(false);
-    expect(manager.prev("tour")).toBe(false);
-    expect(manager.goTo("tour", "a")).toBe(false);
-    expect(manager.end("tour", "completed")).toBe(false);
-    expect(manager.end("nope")).toBe(false);
-    expect(manager.getLayout("tour")).toBeNull();
+    expect(manager.next()).toBe(false);
+    expect(manager.prev()).toBe(false);
+    expect(manager.goTo("a")).toBe(false);
+    expect(manager.end("completed")).toBe(false);
+    expect(manager.end()).toBe(false);
+    expect(manager.getLayout()).toBeNull();
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('start("nope") refused: unknown guide')
     );
@@ -184,7 +184,7 @@ describe("manager state", () => {
     expect(manager.start("tour", { from: "b" })).toBe(true);
     await flush();
     expect(runOf(manager, "tour")?.index).toBe(1);
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(manager.start("tour", { from: "start" })).toBe(true);
     await flush();
@@ -207,10 +207,10 @@ describe("manager state", () => {
   it("exposes the layout of the active step on a separate channel", async () => {
     const { manager, fake } = await threeStepGuide();
     const listener = vi.fn();
-    const unsubscribe = manager.subscribeLayout("tour", listener);
+    const unsubscribe = manager.subscribeLayout(listener);
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")).toEqual({
+    expect(manager.getLayout()).toEqual({
       rects: [{ x: 10, y: 20, width: 100, height: 40 }],
       view: { x: 0, y: 0, width: 1000, height: 800 },
       viewport: { width: 1000, height: 800 },
@@ -219,11 +219,11 @@ describe("manager state", () => {
     const [tracked] = [...fake.tracked];
     const element = tracked?.elements[0] as Element;
     fake.resize(element, { x: 1, y: 2, width: 3, height: 4 });
-    expect(manager.getLayout("tour")?.rects).toEqual([
+    expect(manager.getLayout()?.rects).toEqual([
       { x: 1, y: 2, width: 3, height: 4 },
     ]);
-    manager.next("tour");
-    expect(manager.getLayout("tour")).toBeNull();
+    manager.next();
+    expect(manager.getLayout()).toBeNull();
     unsubscribe();
     listener.mockClear();
     await flush();
@@ -237,7 +237,7 @@ describe("manager state", () => {
     manager.destroy();
     manager.destroy();
     await flush();
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
     expect(events.at(-1)).toMatchObject({ type: "end", reason: "destroyed" });
     expect(manager.getState().records.tour).toMatchObject({
       status: "in-progress",
@@ -250,7 +250,7 @@ describe("manager state", () => {
     const { manager, events } = await threeStepGuide();
     manager.start("tour");
     await flush();
-    manager.end("tour");
+    manager.end();
     manager.destroy();
     await flush();
     expect(events.filter((event) => event.type === "end")).toEqual([
@@ -268,7 +268,7 @@ describe("manager state", () => {
     vi.useFakeTimers();
     manager.start("g");
     await vi.advanceTimersByTimeAsync(5);
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
   });
 
   it("rejects duplicate guide ids and warns on distinct steps sharing an id", () => {

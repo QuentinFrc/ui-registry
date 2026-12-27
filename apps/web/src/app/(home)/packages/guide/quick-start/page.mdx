@@ -46,20 +46,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
 ```tsx
 // app/groups/create-group-button.tsx
 "use client";
-import { useGuideAnchor, type WithGuideContext } from "@ui-registries/guide/react";
+import { useGuideAnchor } from "@ui-registries/guide/react";
 import { Button } from "@/components/ui/button";
 import { TourDescription, TourTitle } from "@/components/tour-frame";
 import { createGroupStep } from "@/lib/guides";
 
-const CreateGroupContent = ({ ctx }: WithGuideContext) => (
-  <>
-    <TourTitle ctx={ctx}>Create your first group</TourTitle>
-    <TourDescription ctx={ctx}>Groups hold your students and their deals.</TourDescription>
-  </>
-);
-
 export function CreateGroupButton() {
-  const { ref } = useGuideAnchor(createGroupStep, { content: CreateGroupContent });
+  const { ref } = useGuideAnchor(createGroupStep, {
+    content: (ctx) => (
+      <>
+        <TourTitle ctx={ctx}>Create your first group</TourTitle>
+        <TourDescription ctx={ctx}>Groups hold your students and their deals.</TourDescription>
+      </>
+    ),
+  });
   return <Button ref={ref}>New group</Button>;
 }
 ```

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../src/guide.js";
+import { internalsOf } from "../src/internals.js";
 import { memoryAdapter } from "../src/storage.js";
 import type {
   ErrorAction,
@@ -73,17 +74,15 @@ const errorSetup = async (
   const result = await setup({ guides: [guide], fake });
   if (phase === "route") {
     const route = failing(times);
-    result.manager.setRouter({
-      pathname: "/a",
-      navigate: (path) => {
-        route();
-        result.manager.notifyPathname(path);
-      },
-    });
+    const navigate = (path: string) => {
+      route();
+      result.manager.setRouter({ pathname: path, navigate });
+    };
+    result.manager.setRouter({ pathname: "/a", navigate });
   }
   result.manager.start("tour");
   await flush();
-  result.manager.next("tour");
+  result.manager.next();
   await vi.advanceTimersByTimeAsync(HOOK_TIMEOUT);
   await flush();
   return result;
@@ -107,7 +106,7 @@ describe("manager errors", () => {
   describe.each(PHASES)("phase %s", (phase) => {
     it("end: ends the run with `error` and records lastError", async () => {
       const { manager, events } = await errorSetup(phase, () => "end");
-      expect(manager.getState().runs).toEqual([]);
+      expect(manager.getState().run).toBeNull();
       expect(eventsOf(events, "error")[0]).toMatchObject({
         phase,
         action: "end",
@@ -145,7 +144,7 @@ describe("manager errors", () => {
       });
       await vi.advanceTimersByTimeAsync(HOOK_TIMEOUT);
       await flush();
-      expect(manager.getState().runs).toEqual([]);
+      expect(manager.getState().run).toBeNull();
       expect(onError.mock.calls.map(([ctx]) => ctx.attempt)).toEqual([1, 2]);
       expect(eventsOf(events, "error").map((event) => event.action)).toEqual([
         "retry",
@@ -165,7 +164,7 @@ describe("manager errors", () => {
       const { manager } = await errorSetup(phase, () => "stay", {
         dismissible: false,
       });
-      expect(manager.getState().runs).toEqual([]);
+      expect(manager.getState().run).toBeNull();
     });
   });
 
@@ -228,7 +227,7 @@ describe("manager errors", () => {
     const { manager } = await errorSetup("beforeEnter", () =>
       Promise.resolve("nope" as ErrorAction)
     );
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
   });
 
   it("refuses stay without current step", async () => {
@@ -243,7 +242,7 @@ describe("manager errors", () => {
     manager.start("tour");
     await flush();
     expect(eventsOf(events, "error")[0]?.action).toBe("end");
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
   });
 
   it("skip backward returns to the current step, or ends without one", async () => {
@@ -257,16 +256,16 @@ describe("manager errors", () => {
     const { manager, events } = await setup({ guides: [guide], fake });
     manager.start("tour", { from: "b" });
     await flush();
-    manager.prev("tour");
+    manager.prev();
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "active",
       step: { id: "b" },
     });
-    manager.end("tour");
+    manager.end();
     await flush();
     manager.start("tour", { from: "b" });
-    manager.prev("tour");
+    manager.prev();
     await flush();
     expect(eventsOf(events, "end").at(-1)?.reason).toBe("error");
   });
@@ -282,7 +281,7 @@ describe("manager errors", () => {
     const { manager } = await setup({ guides: [guide], fake });
     manager.start("tour", { from: "c" });
     await flush();
-    manager.prev("tour");
+    manager.prev();
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "active",
@@ -309,7 +308,7 @@ describe("manager errors", () => {
     const { manager, events } = await errorSetup("beforeEnter", () => {
       throw failure;
     });
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
     const errors = eventsOf(events, "error");
     expect(errors).toHaveLength(2);
     expect(errors[1]).toMatchObject({ error: failure, action: "end" });
@@ -323,7 +322,7 @@ describe("manager errors", () => {
       { dismissible: false }
     );
     await vi.advanceTimersByTimeAsync(HOOK_TIMEOUT);
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
     expect(eventsOf(events, "error")[1]?.error).toMatchObject({
       name: "GuideTimeoutError",
     });
@@ -333,7 +332,7 @@ describe("manager errors", () => {
     const { manager, events } = await errorSetup(
       "beforeEnter",
       ({ manager: current }) => {
-        current.goTo("tour", "c");
+        current.goTo("c");
         return "end";
       }
     );
@@ -354,10 +353,13 @@ describe("manager errors", () => {
     const local = vi.fn(() => {
       throw new Error("local");
     });
-    manager.registerLifecycle("a", { beforeLeave: local, afterLeave: local });
+    internalsOf(manager).registerLifecycle("a", {
+      beforeLeave: local,
+      afterLeave: local,
+    });
     manager.start("tour");
     await flush();
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(onError).not.toHaveBeenCalled();
     expect(eventsOf(events, "error").map((event) => event.phase)).toEqual([
@@ -383,10 +385,10 @@ describe("manager errors", () => {
     });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
-    expect(manager.getState().runs).toEqual([]);
-    expect(manager.getLayout("tour")).toBeNull();
+    expect(manager.getState().run).toBeNull();
+    expect(manager.getLayout()).toBeNull();
     expect(fake.tracked.size).toBe(0);
     expect(fake.watchers.size).toBe(0);
     expect(fake.keysBound).toBe(false);

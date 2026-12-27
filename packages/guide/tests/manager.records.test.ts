@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../src/guide.js";
+import { createManager } from "../src/manager.js";
 import { memoryAdapter } from "../src/storage.js";
 import type { GuideEvent, GuideRecord, GuideStorage } from "../src/types.js";
 import {
@@ -44,12 +45,13 @@ describe("manager records", () => {
     };
     const fake = createFakeDriver();
     const [a] = mountedSteps(fake, "a");
-    const { createGuideManager } = await import("../src/manager.js");
-    const manager = createGuideManager({
-      guides: [defineGuide({ id: "tour", steps: [a] })],
-      storage,
-      driver: fake.driver,
-    });
+    const manager = createManager(
+      {
+        guides: [defineGuide({ id: "tour", steps: [a] })],
+        storage,
+      },
+      fake.driver
+    );
     expect(manager.getState()).toMatchObject({
       hydrated: false,
       records: { tour: null },
@@ -155,7 +157,7 @@ describe("manager records", () => {
     const { manager } = await recordsSetup(storage);
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
     writes[0]?.reject(new Error("late failure"));
     await flush();
@@ -209,12 +211,13 @@ describe("manager records", () => {
     };
     const fake = createFakeDriver();
     const [a] = mountedSteps(fake, "a");
-    const { createGuideManager } = await import("../src/manager.js");
-    const manager = createGuideManager({
-      guides: [defineGuide({ id: "tour", steps: [a] })],
-      storage,
-      driver: fake.driver,
-    });
+    const manager = createManager(
+      {
+        guides: [defineGuide({ id: "tour", steps: [a] })],
+        storage,
+      },
+      fake.driver
+    );
     manager.start("tour");
     await flush();
     pending.resolve(null);
@@ -245,12 +248,13 @@ describe("manager records", () => {
     const pending = deferred<GuideRecord | null>();
     const fake = createFakeDriver();
     const [a] = mountedSteps(fake, "a");
-    const { createGuideManager } = await import("../src/manager.js");
-    const manager = createGuideManager({
-      guides: [defineGuide({ id: "tour", steps: [a] })],
-      storage: { ...memoryAdapter(), get: () => pending.promise },
-      driver: fake.driver,
-    });
+    const manager = createManager(
+      {
+        guides: [defineGuide({ id: "tour", steps: [a] })],
+        storage: { ...memoryAdapter(), get: () => pending.promise },
+      },
+      fake.driver
+    );
     manager.destroy();
     pending.resolve(inProgress("a"));
     await flush();
@@ -278,7 +282,7 @@ describe("manager records", () => {
       });
       manager.start("tour", { from: "start" });
       await vi.advanceTimersByTimeAsync(10);
-      expect(manager.getState().runs).toEqual([]);
+      expect(manager.getState().run).toBeNull();
       expect(manager.getState().records.tour).toEqual(finished);
     }
   });
@@ -300,12 +304,13 @@ describe("manager records", () => {
     };
     const fake = createFakeDriver();
     const [a] = mountedSteps(fake, "a");
-    const { createGuideManager } = await import("../src/manager.js");
-    const manager = createGuideManager({
-      guides: [defineGuide({ id: "tour", steps: [a] })],
-      storage,
-      driver: fake.driver,
-    });
+    const manager = createManager(
+      {
+        guides: [defineGuide({ id: "tour", steps: [a] })],
+        storage,
+      },
+      fake.driver
+    );
     notify();
     reads[1]?.resolve(inProgress("a"));
     await flush();
@@ -318,23 +323,24 @@ describe("manager records", () => {
   });
 
   describe("start before the hydration", () => {
-    const pendingSetup = async () => {
+    const pendingSetup = () => {
       const pending = deferred<GuideRecord | null>();
       const fake = createFakeDriver();
       const [a, b] = mountedSteps(fake, "a", "b");
       const events: GuideEvent[] = [];
-      const { createGuideManager } = await import("../src/manager.js");
-      const manager = createGuideManager({
-        guides: [defineGuide({ id: "tour", steps: [a, b] })],
-        storage: { ...memoryAdapter(), get: () => pending.promise },
-        driver: fake.driver,
-        onEvent: (event) => events.push(event),
-      });
+      const manager = createManager(
+        {
+          guides: [defineGuide({ id: "tour", steps: [a, b] })],
+          storage: { ...memoryAdapter(), get: () => pending.promise },
+          onEvent: (event) => events.push(event),
+        },
+        fake.driver
+      );
       return { manager, pending, events };
     };
 
     it("resumes from the hydrated record", async () => {
-      const { manager, pending, events } = await pendingSetup();
+      const { manager, pending, events } = pendingSetup();
       expect(manager.start("tour")).toBe(true);
       expect(runOf(manager, "tour")).toMatchObject({
         status: "transitioning",
@@ -355,19 +361,19 @@ describe("manager records", () => {
     });
 
     it("does not wait for an explicit `from`", async () => {
-      const { manager } = await pendingSetup();
+      const { manager } = pendingSetup();
       manager.start("tour", { from: "start" });
       await flush();
       expect(runOf(manager, "tour")?.step?.id).toBe("a");
     });
 
     it("does not begin a run ended or moved before the hydration, but announces a moved one", async () => {
-      const { manager, pending, events } = await pendingSetup();
+      const { manager, pending, events } = pendingSetup();
       manager.start("tour");
-      manager.end("tour");
+      manager.end();
       await flush();
       manager.start("tour");
-      manager.next("tour");
+      manager.next();
       pending.resolve(inProgress("a"));
       await flush();
       expect(eventsOf(events, "start")).toEqual([
@@ -381,12 +387,12 @@ describe("manager records", () => {
       expect(runOf(manager, "tour")?.step?.id).toBe("b");
     });
   });
-  describe("end('dismissed') without a run", () => {
+  describe("dismiss", () => {
     it("records the guide as dismissed, keeping an in-progress step", async () => {
       const { manager, events } = await recordsSetup(
         memoryAdapter({ tour: inProgress("b") })
       );
-      expect(manager.end("tour")).toBe(true);
+      expect(manager.dismiss("tour")).toBe(true);
       expect(manager.getState().records.tour).toMatchObject({
         status: "dismissed",
         version: 1,
@@ -407,7 +413,7 @@ describe("manager records", () => {
           tour: { status: "completed", version: 1, updatedAt: 1 },
         })
       );
-      expect(manager.end("tour", "dismissed")).toBe(true);
+      expect(manager.dismiss("tour")).toBe(true);
       const record = manager.getState().records.tour;
       expect(record?.status).toBe("dismissed");
       expect(record).not.toHaveProperty("stepId");
@@ -425,15 +431,16 @@ describe("manager records", () => {
         fake,
         dismissible: false,
       });
-      expect(manager.end("locked")).toBe(false);
-      expect(manager.end("managed")).toBe(false);
+      expect(manager.dismiss("locked")).toBe(false);
+      expect(manager.dismiss("managed")).toBe(false);
+      expect(manager.dismiss("unknown")).toBe(false);
       expect(manager.getState().records).toEqual({
         locked: null,
         managed: null,
       });
       expect(eventsOf(events, "end")).toEqual([]);
       expect(console.warn).toHaveBeenCalledWith(
-        expect.stringContaining('end("locked", "dismissed") refused')
+        expect.stringContaining('dismiss("locked") refused')
       );
     });
 
@@ -445,8 +452,32 @@ describe("manager records", () => {
         fake,
         dismissible: false,
       });
-      expect(manager.end("open")).toBe(true);
+      expect(manager.dismiss("open")).toBe(true);
       expect(manager.getState().records.open?.status).toBe("dismissed");
+    });
+
+    it("ends the current run of the guide, and leaves another one alone", async () => {
+      const fake = createFakeDriver();
+      const [a, b] = mountedSteps(fake, "a", "b");
+      const { manager } = await setup({
+        guides: [
+          defineGuide({ id: "tour", steps: [a] }),
+          defineGuide({ id: "other", steps: [b] }),
+        ],
+        fake,
+      });
+      manager.start("tour");
+      await flush();
+      expect(manager.dismiss("other")).toBe(true);
+      expect(manager.getState().records.other?.status).toBe("dismissed");
+      expect(runOf(manager, "tour")?.status).toBe("active");
+      expect(manager.dismiss("tour")).toBe(true);
+      await flush();
+      expect(manager.getState().run).toBeNull();
+      expect(manager.getState().records.tour).toMatchObject({
+        status: "dismissed",
+        stepId: "a",
+      });
     });
 
     it("is ignored while a run of the guide is still ending", async () => {
@@ -465,9 +496,10 @@ describe("manager records", () => {
       manager.start("tour");
       await flush();
       expect(runOf(manager, "tour")?.status).toBe("active");
-      expect(manager.end("tour", "completed")).toBe(true);
+      expect(manager.end("completed")).toBe(true);
       // The Finish click is still cleaning up: a late Skip / veil click.
-      expect(manager.end("tour", "dismissed")).toBe(false);
+      expect(manager.end("dismissed")).toBe(false);
+      expect(manager.dismiss("tour")).toBe(false);
       cleanup.resolve();
       await flush();
       expect(manager.getState().records.tour?.status).toBe("completed");

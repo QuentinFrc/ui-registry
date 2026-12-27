@@ -3,26 +3,26 @@ import { describe, expect, it } from "vitest";
 import { defineGuide } from "../../src/guide.js";
 import { createGuideManager } from "../../src/manager.js";
 import {
+  type GuideContext,
   GuideFrame,
   GuideRoot,
   useGuide,
   useGuideAnchor,
   useGuideSpotlight,
-  type WithGuideContext,
 } from "../../src/react/index.js";
 import { createGuideStep } from "../../src/step.js";
 import { memoryAdapter } from "../../src/storage.js";
 
 const a = createGuideStep({ id: "a" });
 
-const Hint = ({ ctx }: WithGuideContext) => <p>{ctx.step.id}</p>;
+const hint = (ctx: GuideContext) => <p>{ctx.step.id}</p>;
 
 const Page = () => {
   const { state } = useGuide();
-  const { ref, portal } = useGuideAnchor(a, { content: Hint, portal: true });
+  const { ref, portal } = useGuideAnchor(a, { content: hint, portal: true });
   const { active } = useGuideSpotlight();
   return (
-    <main data-active={active} data-runs={state.runs.length}>
+    <main data-active={active} data-run={state.run?.guide.id ?? "none"}>
       <button ref={ref} type="button">
         a
       </button>
@@ -50,7 +50,7 @@ describe("server rendering", () => {
       </GuideRoot>
     );
     expect(html).toBe(
-      '<main data-active="false" data-runs="0"><button type="button">a</button></main>'
+      '<main data-active="false" data-run="none"><button type="button">a</button></main>'
     );
     manager.destroy();
   });

@@ -72,7 +72,7 @@ export function WelcomeDialog({
       if (!state.hydrated) {
         return "pending";
       }
-      if (state.runs.some((run) => run.guide.id === guideId)) {
+      if (state.run?.guide.id === guideId) {
         return null;
       }
       const record = state.records[guideId] ?? null;
@@ -83,7 +83,7 @@ export function WelcomeDialog({
     },
     [guideId]
   );
-  const { state: offer, start, end } = useGuide(selectOffer);
+  const { state: offer, start, dismiss } = useGuide(selectOffer);
 
   // Decided once, when the records are known: a run ending later with an
   // in-progress record (missing target, error) does not reopen the dialog.
@@ -114,7 +114,7 @@ export function WelcomeDialog({
   };
   const skip = () => {
     setClosed(true);
-    end(guideId, "dismissed");
+    dismiss(guideId);
   };
 
   return (

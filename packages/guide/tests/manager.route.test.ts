@@ -53,7 +53,7 @@ describe("manager route", () => {
     manager.setRouter(router);
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(router.navigate).toHaveBeenCalledTimes(1);
     expect(router.navigate).toHaveBeenCalledWith("/deals");
@@ -63,13 +63,14 @@ describe("manager route", () => {
     });
   });
 
-  it("accepts a pathname pushed with notifyPathname", async () => {
+  it("resumes the wait when the router is set again on a new pathname", async () => {
     const { manager } = await routeSetup();
-    manager.setRouter({ pathname: "/other", navigate: () => undefined });
+    const navigate = () => undefined;
+    manager.setRouter({ pathname: "/other", navigate });
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    manager.notifyPathname("/groups?tab=1");
+    manager.setRouter({ pathname: "/groups?tab=1", navigate });
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
   });
@@ -77,7 +78,8 @@ describe("manager route", () => {
   it("fails with phase route when the pathname never matches", async () => {
     vi.useFakeTimers();
     const { manager, events } = await routeSetup(100);
-    manager.setRouter({ pathname: "/other", navigate: () => undefined });
+    const navigate = () => undefined;
+    manager.setRouter({ pathname: "/other", navigate });
     manager.start("tour");
     await vi.advanceTimersByTimeAsync(100);
     expect(eventsOf(events, "error")[0]).toMatchObject({
@@ -93,7 +95,7 @@ describe("manager route", () => {
 
   it("fails with phase route without router", async () => {
     const { manager, events } = await routeSetup();
-    manager.notifyPathname("/elsewhere");
+    manager.setRouter(null);
     manager.start("tour");
     await flush();
     expect(eventsOf(events, "error")[0]?.phase).toBe("route");
@@ -121,7 +123,7 @@ describe("manager route", () => {
     manager.start("tour", { from: "c" });
     await flush();
     expect(runOf(manager, "tour")?.step?.id).toBe("c");
-    manager.end("tour");
+    manager.end();
     await flush();
     manager.setRouter({ pathname: "/groups", navigate: () => undefined });
     manager.start("tour", { from: "c" });
@@ -177,13 +179,11 @@ describe("manager route", () => {
 
   it("does not wait for the navigate promise once the pathname matches", async () => {
     const { manager } = await routeSetup();
-    manager.setRouter({
-      pathname: "/other",
-      navigate: (path) => {
-        manager.notifyPathname(path);
-        return new Promise<void>(() => undefined);
-      },
-    });
+    const navigate = (path: string) => {
+      manager.setRouter({ pathname: path, navigate });
+      return new Promise<void>(() => undefined);
+    };
+    manager.setRouter({ pathname: "/other", navigate });
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");

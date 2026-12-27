@@ -43,7 +43,7 @@ describe("manager dismissible", () => {
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.dismissible).toBe(false);
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(runOf(manager, "tour")?.dismissible).toBe(true);
   });
@@ -52,14 +52,16 @@ describe("manager dismissible", () => {
     const { manager, fake } = await dismissibleSetup({ guide: false });
     manager.start("tour");
     await flush();
-    expect(manager.end("tour")).toBe(false);
-    expect(manager.end("tour", "dismissed")).toBe(false);
+    expect(manager.end()).toBe(false);
+    expect(manager.end("dismissed")).toBe(false);
     expect(fake.press("Escape")).toBe(false);
     expect(runOf(manager, "tour")).not.toBeNull();
     expect(console.warn).toHaveBeenCalledWith(
-      expect.stringContaining("refused: not dismissible")
+      expect.stringContaining(
+        'end("dismissed") refused: "tour" is not dismissible'
+      )
     );
-    expect(manager.end("tour", "completed")).toBe(true);
+    expect(manager.end("completed")).toBe(true);
     await flush();
     expect(manager.getState().records.tour).toMatchObject({
       status: "completed",
@@ -70,14 +72,14 @@ describe("manager dismissible", () => {
     const { manager } = await dismissibleSetup({});
     manager.start("tour");
     await flush();
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(manager.getState().records.tour).toMatchObject({
       status: "dismissed",
       stepId: "a",
     });
     manager.start("tour");
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(manager.getState().records.tour?.status).toBe("dismissed");
     expect(manager.getState().records.tour?.stepId).toBeUndefined();

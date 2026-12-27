@@ -7,7 +7,6 @@ import {
   GuideRoot,
   type UseGuideAnchorOptions,
   useGuideAnchor,
-  type WithGuideContext,
 } from "../../src/react/index.js";
 import { createGuideStep } from "../../src/step.js";
 import type { GuideManager } from "../../src/types.js";
@@ -65,39 +64,12 @@ const start = async (manager: GuideManager) => {
 };
 
 describe("dev warnings", () => {
-  it("warns when content changes identity while its step is active", async () => {
-    const { manager } = await createManager({ guides: [tour([a])] });
-    const make = (label: string) => () => <p>{label}</p>;
-    const First = make("first");
-    const view = render(
-      <App manager={manager}>
-        <Target options={{ content: First }} />
-      </App>
-    );
-    view.rerender(
-      <App manager={manager}>
-        <Target options={{ content: make("inactive") }} />
-      </App>
-    );
-    expect(warned("changed identity")).toBe(false);
-    await start(manager);
-    view.rerender(
-      <App manager={manager}>
-        <Target options={{ content: make("second") }} />
-      </App>
-    );
-    expect(warned("changed identity")).toBe(true);
-    // The latest content is still shown.
-    expect(document.body.textContent).toContain("second");
-  });
-
   it("warns when the portal is not rendered while its step is active", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
-    const Hint = ({ ctx }: WithGuideContext) => <p>{ctx.step.id}</p>;
     render(
       <App manager={manager}>
         <Target
-          options={{ portal: true, content: Hint }}
+          options={{ portal: true, content: (ctx) => ctx.step.id }}
           renderPortal={false}
         />
       </App>

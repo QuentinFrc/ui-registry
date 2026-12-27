@@ -16,6 +16,10 @@ const { start } = useGuide();
 
 **One guide runs at a time.** Starting a second one is refused (`start()` returns `false`), unless you pass `{ replace: true }`: the current run ends, its record stays in progress, and the new one starts.
 
+`next()`, `prev()`, `goTo(stepId)` and `end()` act on the guide that runs, so they take no guide id. `useGuide((state) => state.run)` follows it: its guide, its step, `index`, `total` and `status`, or `null`.
+
+`dismiss(guideId)` records a guide as dismissed without starting it: the Skip of a welcome dialog.
+
 While it runs, a guide:
 
 - covers the page with a veil, with a spotlight on each target, which stays clickable;

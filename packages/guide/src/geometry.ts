@@ -1,4 +1,11 @@
-import type { Rect } from "./types.js";
+import type { Rect, Size } from "./types.js";
+
+/** Whether a rect takes any space (hidden elements measure to nothing). */
+export const isNonEmpty = ({ width, height }: Size): boolean =>
+  width > 0 && height > 0;
+
+export const sameRect = (a: Rect, b: Rect): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Whether two rects share a non-empty area (touching edges do not overlap). */
 export const rectsOverlap = (a: Rect, b: Rect): boolean =>

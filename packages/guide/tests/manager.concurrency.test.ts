@@ -36,10 +36,10 @@ describe("manager concurrency: the latest request wins", () => {
     const { manager, events } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    manager.goTo("tour", "c");
+    manager.goTo("c");
     expect(slow?.signal.aborted).toBe(true);
     await flush();
     release?.();
@@ -73,10 +73,10 @@ describe("manager concurrency: the latest request wins", () => {
     const { manager } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    manager.end("tour");
+    manager.end();
     expect(signal?.aborted).toBe(true);
     await flush();
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
   });
 
   it("aborts the signal of a slow hook on timeout", async () => {
@@ -117,7 +117,7 @@ describe("manager concurrency: the latest request wins", () => {
         {
           step: b,
           beforeEnter: ({ manager }) => {
-            manager.goTo("tour", "c");
+            manager.goTo("c");
           },
         },
         c,
@@ -126,7 +126,7 @@ describe("manager concurrency: the latest request wins", () => {
     const { manager } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(runOf(manager, "tour")?.step?.id).toBe("c");
   });
@@ -138,6 +138,6 @@ describe("manager concurrency: the latest request wins", () => {
     const { manager } = await setup({ guides: [guide], fake });
     expect(manager.start("tour")).toBe(true);
     expect(manager.start("tour")).toBe(false);
-    expect(manager.getState().runs).toHaveLength(1);
+    expect(manager.getState().run?.guide.id).toBe("tour");
   });
 });

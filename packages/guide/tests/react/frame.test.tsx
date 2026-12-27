@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../../src/guide.js";
 import {
   type FrameContext,
+  type GuideContext,
   GuideFrame,
   type GuideFrameProps,
   GuideRoot,
   useGuideAnchor,
-  type WithGuideContext,
 } from "../../src/react/index.js";
 import { createGuideStep } from "../../src/step.js";
 import type { GuideManager, GuideStep, Rect } from "../../src/types.js";
@@ -27,12 +27,12 @@ import {
 const a = createGuideStep({ id: "a" });
 const b = createGuideStep({ id: "b" });
 
-const Title = ({ ctx }: WithGuideContext) => (
+const title = (ctx: GuideContext) => (
   <h2 id={ctx.ids.title}>{`${ctx.guide.id}:${ctx.step.id}`}</h2>
 );
 
 const Target = ({ step, rect = RECT }: { step: GuideStep; rect?: Rect }) => {
-  const { ref } = useGuideAnchor(step, { content: Title });
+  const { ref } = useGuideAnchor(step, { content: title });
   return (
     <button data-rect={rectAttr(rect)} ref={ref} type="button">
       {step.id}
@@ -112,26 +112,6 @@ describe("GuideFrame", () => {
     await settle();
     expect(screen.queryByTestId("frame-tour")).toBeNull();
     expect(screen.getByTestId("frame-other").textContent).toBe("other:b1/1");
-  });
-
-  it("narrows the runs with select", async () => {
-    const { manager } = await createManager({
-      guides: [tour([a]), other([b])],
-    });
-    render(
-      <App manager={manager}>
-        <Target step={a} />
-        <Target step={b} />
-        <Frame select={(run) => run.guide.id === "other"} />
-      </App>
-    );
-    await start(manager);
-    expect(screen.queryByTestId("frame-tour")).toBeNull();
-    act(() => {
-      manager.start("other", { replace: true });
-    });
-    await settle();
-    expect(screen.getByTestId("frame-other")).toBeDefined();
   });
 
   it("portals the Frames into a container", async () => {
@@ -386,12 +366,12 @@ describe("GuideFrame: focus", () => {
     expect(document.activeElement).toBe(screen.getByTestId("frame-tour"));
     field.focus();
     act(() => {
-      manager.next("tour");
+      manager.next();
     });
     await settle();
     expect(document.activeElement).toBe(screen.getByTestId("frame-tour"));
     act(() => {
-      manager.end("tour");
+      manager.end();
     });
     await settle();
     expect(document.activeElement).toBe(field);

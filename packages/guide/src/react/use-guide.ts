@@ -1,5 +1,5 @@
-import { useCallback, useMemo } from "react";
-import type { GuideRun, GuideState } from "../types.js";
+import { useMemo } from "react";
+import type { GuideState } from "../types.js";
 import { useGuideRoot, useGuideState } from "./store.js";
 import type { GuideActions, UseGuideResult } from "./types.js";
 
@@ -21,24 +21,14 @@ export function useGuide<T>(
   const actions = useMemo<GuideActions>(
     () => ({
       start: (guideId, options) => manager.start(guideId, options),
-      next: (guideId) => manager.next(guideId),
-      prev: (guideId) => manager.prev(guideId),
-      goTo: (guideId, stepId) => manager.goTo(guideId, stepId),
-      end: (guideId, reason) => manager.end(guideId, reason),
+      next: () => manager.next(),
+      prev: () => manager.prev(),
+      goTo: (stepId) => manager.goTo(stepId),
+      end: (reason) => manager.end(reason),
+      dismiss: (guideId) => manager.dismiss(guideId),
       resetRecord: (guideId) => manager.resetRecord(guideId),
     }),
     [manager]
   );
   return useMemo(() => ({ ...actions, state }), [actions, state]);
 }
-
-/** The run of a guide, or `null`. */
-export const useGuideRun = (guideId: string): GuideRun | null => {
-  const { manager } = useGuideRoot("useGuideRun");
-  const selector = useCallback(
-    (state: GuideState) =>
-      state.runs.find((run) => run.guide.id === guideId) ?? null,
-    [guideId]
-  );
-  return useGuideState(manager, selector);
-};

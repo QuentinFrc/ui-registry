@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../src/guide.js";
+import { internalsOf } from "../src/internals.js";
 import type { HookContext, StepLifecycle } from "../src/types.js";
 import {
   createFakeDriver,
@@ -46,8 +47,8 @@ const lifecycleSetup = async () => {
     ],
   });
   const result = await setup({ guides: [guide], fake });
-  result.manager.registerLifecycle("a", hooks("local:a"));
-  result.manager.registerLifecycle("b", hooks("local:b"));
+  internalsOf(result.manager).registerLifecycle("a", hooks("local:a"));
+  internalsOf(result.manager).registerLifecycle("b", hooks("local:b"));
   return { ...result, log, contexts, guide, a, b };
 };
 
@@ -69,7 +70,7 @@ describe("manager lifecycle", () => {
     manager.start("tour");
     await flush();
     log.length = 0;
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(log).toEqual([
       "entry:a.beforeLeave",
@@ -90,7 +91,7 @@ describe("manager lifecycle", () => {
     const guide = defineGuide({ id: "tour", steps: [a, b] });
     const { manager } = await setup({ guides: [guide], fake });
     const current = () => runOf(manager, "tour")?.step?.id;
-    manager.registerLifecycle("b", {
+    internalsOf(manager).registerLifecycle("b", {
       beforeEnter: () => {
         seen.push(`beforeEnter:${current()}`);
       },
@@ -100,7 +101,7 @@ describe("manager lifecycle", () => {
     });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(seen).toEqual(["beforeEnter:a", "afterEnter:b"]);
   });
@@ -118,11 +119,11 @@ describe("manager lifecycle", () => {
       manager,
     });
     contexts.length = 0;
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(contexts[0]).toMatchObject({ from: a, to: b, direction: "forward" });
     contexts.length = 0;
-    manager.prev("tour");
+    manager.prev();
     await flush();
     expect(contexts[0]).toMatchObject({
       from: b,
@@ -130,7 +131,7 @@ describe("manager lifecycle", () => {
       direction: "backward",
     });
     contexts.length = 0;
-    manager.goTo("tour", "b");
+    manager.goTo("b");
     await flush();
     expect(contexts[0]).toMatchObject({ from: a, to: b, direction: "jump" });
     expect(contexts[0]?.signal).toBeInstanceOf(AbortSignal);
@@ -150,23 +151,25 @@ describe("manager lifecycle", () => {
     const { manager } = await setup({ guides: [guide], fake });
     const first = vi.fn();
     const second = vi.fn();
-    const cleanupFirst = manager.registerLifecycle("a", {
+    const cleanupFirst = internalsOf(manager).registerLifecycle("a", {
       beforeEnter: first,
     });
-    const cleanup = manager.registerLifecycle("a", { beforeEnter: second });
+    const cleanup = internalsOf(manager).registerLifecycle("a", {
+      beforeEnter: second,
+    });
     manager.start("tour");
     await flush();
     expect(first).toHaveBeenCalledBefore(second);
     cleanup();
     cleanup();
-    manager.end("tour");
+    manager.end();
     await flush();
     manager.start("tour");
     await flush();
     expect(first).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenCalledTimes(1);
     cleanupFirst();
-    manager.end("tour");
+    manager.end();
     await flush();
     manager.start("tour");
     await flush();

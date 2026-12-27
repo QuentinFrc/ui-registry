@@ -37,26 +37,19 @@ export interface GuideContext {
   total: number;
 }
 
-/** Props of a content component: `P` plus the guide context. */
+/** Props of a component rendered in a content: `P` plus the guide context. */
 export type WithGuideContext<P = object> = P & { ctx: GuideContext };
 
-/** Called by the lib with the context: sees the closure, no remount, no hook. */
-export type GuideRender = (ctx: GuideContext) => ReactNode;
+/**
+ * Content of a step: called with its context, always in its latest version,
+ * so it sees the props and state of the component that declares it. Hooks go
+ * in a component it renders.
+ */
+export type GuideContent = (ctx: GuideContext) => ReactNode;
 
-type ContentOptions =
-  | {
-      /** Rendered (`<Content ctx={ctx} />`): own hooks and state; keep its identity stable. */
-      content: ComponentType<WithGuideContext>;
-      render?: never;
-    }
-  | {
-      /** Called (`render(ctx)`); the latest version is used. */
-      render: GuideRender;
-      content?: never;
-    }
-  | { content?: never; render?: never };
-
-export type UseGuideAnchorOptions = ContentOptions & {
+export interface UseGuideAnchorOptions {
+  /** Without it, only the anchor is registered. */
+  content?: GuideContent;
   /** Default `true`; `false` registers no anchor, no content, no lifecycle. */
   enabled?: boolean;
   /** Local hooks (§7 steps 2, 6, 9). */
@@ -66,7 +59,7 @@ export type UseGuideAnchorOptions = ContentOptions & {
    * (local providers) and portals it into the Frame's outlet.
    */
   portal?: boolean;
-};
+}
 
 export interface GuideAnchor {
   /**
@@ -86,6 +79,7 @@ export interface GuideRootProps {
 }
 
 export interface GuideActions {
+  dismiss: GuideManager["dismiss"];
   end: GuideManager["end"];
   goTo: GuideManager["goTo"];
   next: GuideManager["next"];
@@ -121,10 +115,8 @@ export type FrameContext = GuideContext & {
 
 export interface GuideFrameProps {
   children: (frame: FrameContext) => ReactNode;
-  /** Portal target of the Frames. Default: rendered in place. */
+  /** Portal target of the Frame. Default: rendered in place. */
   container?: Element | DocumentFragment | null;
-  /** Which runs get a Frame. Default: every one (active). */
-  select?: (run: GuideRun) => boolean;
 }
 
 export interface GuideSpotlight {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineGuide } from "../src/guide.js";
+import { internalsOf } from "../src/internals.js";
 import { defaultPlacement } from "../src/placement.js";
 import { createGuideStep } from "../src/step.js";
 import type { PlacementStrategy } from "../src/types.js";
@@ -26,9 +27,9 @@ describe("manager presentation", () => {
     const { fake, a } = steps();
     const guide = defineGuide({ id: "tour", steps: [a] });
     const { manager } = await setup({ guides: [guide], fake });
-    expect(manager.getPresentation("nope")).toBeNull();
+    expect(internalsOf(manager).getPresentation()).toBeNull();
     manager.start("tour");
-    expect(manager.getPresentation("tour")).toBeNull();
+    expect(internalsOf(manager).getPresentation()).toBeNull();
   });
 
   it("resolves the current step with the manager defaults", async () => {
@@ -37,7 +38,7 @@ describe("manager presentation", () => {
     const { manager } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    expect(manager.getPresentation("tour")).toEqual({
+    expect(internalsOf(manager).getPresentation()).toEqual({
       side: "bottom",
       align: "center",
       sideOffset: 16,
@@ -69,16 +70,16 @@ describe("manager presentation", () => {
     });
     manager.start("tour");
     await flush();
-    expect(manager.getPresentation("tour")).toMatchObject({
+    expect(internalsOf(manager).getPresentation()).toMatchObject({
       side: "bottom",
       sideOffset: 30,
       spotlightPadding: 12,
       margin: 5,
       placement,
     });
-    manager.next("tour");
+    manager.next();
     await flush();
-    expect(manager.getPresentation("tour")).toEqual({
+    expect(internalsOf(manager).getPresentation()).toEqual({
       side: "right",
       align: "start",
       sideOffset: 4,

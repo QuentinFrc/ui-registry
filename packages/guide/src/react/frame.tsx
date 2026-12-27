@@ -12,11 +12,11 @@ import {
 import { createPortal } from "react-dom";
 import { warn } from "../dev.js";
 import { inflateRect } from "../geometry.js";
+import { internalsOf } from "../internals.js";
 import type { GuideRun, GuideState, Size } from "../types.js";
 import {
   type ActiveRun,
   type ContentSlot,
-  contentRegistry,
   createGuideContext,
   useGuideLayout,
   useGuideRoot,
@@ -24,17 +24,14 @@ import {
 } from "./store.js";
 import type {
   FrameContext,
+  GuideContent,
   GuideContext,
   GuideFrameProps,
-  GuideRender,
 } from "./types.js";
 
 const FrameContentContext = createContext<GuideContext | null>(null);
 
-const selectRuns = (state: GuideState): GuideRun[] => state.runs;
-
-const isShown = (run: GuideRun): run is ActiveRun =>
-  run.status === "active" && run.step !== null;
+const selectRun = (state: GuideState): GuideRun | null => state.run;
 
 /** Portal target of a content rendered by its anchor (`portal: true`). */
 const PortalOutlet = ({ slot }: { slot: ContentSlot }) => {
@@ -52,16 +49,12 @@ const SlotContent = ({
   slot: ContentSlot;
   ctx: GuideContext;
 }) => {
-  // Re-renders with the latest `content` / `render` of the anchor.
+  // Re-renders with the latest `content` of the anchor.
   useSyncExternalStore(slot.subscribe, slot.getVersion, slot.getVersion);
   if (slot.portal) {
     return <PortalOutlet slot={slot} />;
   }
-  const { content: Content } = slot;
-  if (Content) {
-    return <Content ctx={ctx} />;
-  }
-  return (slot.render as GuideRender)(ctx);
+  return (slot.content as GuideContent)(ctx);
 };
 
 /** `frame.Content`: outlet of the active step's content. */
@@ -72,21 +65,25 @@ const FrameContent = () => {
   }
   const { manager } = useGuideRoot("frame.Content");
   const stepId = ctx.step.id;
-  const registry = contentRegistry(manager);
+  const internals = internalsOf(manager);
   const getSlot = useCallback(
-    () => manager.getContent(stepId) as ContentSlot | undefined,
-    [manager, stepId]
+    () => internals.getContent(stepId) as ContentSlot | undefined,
+    [internals, stepId]
   );
-  const slot = useSyncExternalStore(registry.subscribe, getSlot, getSlot);
+  const slot = useSyncExternalStore(
+    internals.subscribeRegistry,
+    getSlot,
+    getSlot
+  );
   const missing = slot === undefined;
   useEffect(() => {
     if (missing) {
       warn(
-        `Step "${stepId}" is active without content: pass \`content\` or \`render\` to useGuideAnchor().`
+        `Step "${stepId}" is active without content: pass \`content\` to useGuideAnchor().`
       );
     }
   }, [missing, stepId]);
-  return slot ? <SlotContent ctx={ctx} slot={slot} /> : null;
+  return slot ? <SlotContent ctx={ctx} key={stepId} slot={slot} /> : null;
 };
 
 const sameSize = (a: Size | null, b: Size): boolean =>
@@ -99,9 +96,8 @@ interface FrameItemProps {
 
 const FrameItem = ({ run, children }: FrameItemProps) => {
   const { manager, idPrefix } = useGuideRoot("GuideFrame");
-  const guideId = run.guide.id;
   const stepId = run.step.id;
-  const layout = useGuideLayout(manager, guideId);
+  const layout = useGuideLayout(manager);
   const [floating, setFloating] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState<Size | null>(null);
 
@@ -137,7 +133,7 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
     return () => observer.disconnect();
   }, [floating]);
 
-  const presentation = manager.getPresentation(guideId);
+  const presentation = internalsOf(manager).getPresentation();
   const position =
     layout && size && presentation
       ? presentation.placement({
@@ -196,23 +192,20 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
 };
 
 /**
- * Headless Frame: renders `children(frame)` for each selected run (active;
- * `select` narrows them). Position, aria and data attributes
- * are in `frame.floatingProps`, the step's content in `<frame.Content />`.
+ * Headless Frame: renders `children(frame)` while a step is active. Position,
+ * aria and data attributes are in `frame.floatingProps`, the step's content in
+ * `<frame.Content />`.
  */
-export const GuideFrame = ({
-  children,
-  container,
-  select,
-}: GuideFrameProps) => {
+export const GuideFrame = ({ children, container }: GuideFrameProps) => {
   const { manager } = useGuideRoot("GuideFrame");
-  const runs = useGuideState(manager, selectRuns);
-  const frames = runs
-    .filter((run) => isShown(run) && (select ? select(run) : true))
-    .map((run) => (
-      <FrameItem key={run.guide.id} run={run as ActiveRun}>
-        {children}
-      </FrameItem>
-    ));
-  return container ? createPortal(frames, container) : frames;
+  const run = useGuideState(manager, selectRun);
+  if (run?.status !== "active" || run.step === null) {
+    return null;
+  }
+  const frame = (
+    <FrameItem key={run.guide.id} run={run as ActiveRun}>
+      {children}
+    </FrameItem>
+  );
+  return container ? createPortal(frame, container) : frame;
 };
