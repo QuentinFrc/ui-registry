@@ -7,7 +7,7 @@
       "name": "tour-frame",
       "type": "registry:component",
       "title": "TourFrame",
-      "description": "Frame of the modal guide runs: step content, counter and Skip / Previous / Next / Finish, with CSS entry animations driven by data-side.",
+      "description": "Frame of the guide run: step content, counter and Skip / Previous / Next / Finish, with CSS entry animations driven by data-side.",
       "dependencies": ["@ui-registries/guide"],
       "registryDependencies": ["button", "card"],
       "files": [
@@ -21,25 +21,11 @@
       "name": "guide-spotlight",
       "type": "registry:component",
       "title": "GuideSpotlight",
-      "description": "Veil of the modal guide run with one hole per target; clicking it dismisses the run when it is dismissible.",
+      "description": "Veil of the guide run with one hole per target; clicking it dismisses the run when it is dismissible.",
       "dependencies": ["@ui-registries/guide"],
       "files": [
         {
           "path": "registry/base-nova/guide/guide-spotlight.tsx",
-          "type": "registry:component"
-        }
-      ]
-    },
-    {
-      "name": "hint",
-      "type": "registry:component",
-      "title": "Hint",
-      "description": "Frame of the passive guide runs: a pulsing beacon on the target that opens the step's content in a popover, with Next / Got it and a close button.",
-      "dependencies": ["@ui-registries/guide"],
-      "registryDependencies": ["button"],
-      "files": [
-        {
-          "path": "registry/base-nova/guide/hint.tsx",
           "type": "registry:component"
         }
       ]

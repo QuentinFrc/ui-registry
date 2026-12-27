@@ -7,27 +7,20 @@ import type { GuideSpotlight } from "./types.js";
 const NO_RECTS: Rect[] = [];
 
 /**
- * The latest modal run: a modal run still ending (slow cleanup hooks) stays
- * listed before the one that replaced it, which is the one the veil follows.
+ * The latest run: a run still ending (slow cleanup hooks) stays listed before
+ * the one that replaced it, which is the one the veil follows.
  */
-const selectModalRun = (state: GuideState): GuideRun | null => {
-  for (let index = state.runs.length - 1; index >= 0; index -= 1) {
-    const run = state.runs[index] as GuideRun;
-    if (run.guide.mode === "modal") {
-      return run;
-    }
-  }
-  return null;
-};
+const selectLatestRun = (state: GuideState): GuideRun | null =>
+  state.runs.at(-1) ?? null;
 
 /**
- * Veil of the modal run: `active` while it exists (transitions included),
+ * Veil of the run: `active` while it exists (transitions included),
  * `clipPath` with one hole per target of its active step (`"none"`, a full
  * veil, without targets).
  */
 export const useGuideSpotlight = (): GuideSpotlight => {
   const { manager } = useGuideRoot("useGuideSpotlight");
-  const run = useGuideState(manager, selectModalRun);
+  const run = useGuideState(manager, selectLatestRun);
   const guideId = run?.guide.id ?? null;
   const layout = useGuideLayout(manager, guideId);
   const padding =

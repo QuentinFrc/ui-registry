@@ -1,8 +1,8 @@
 # @ui-registries/guide
 
-Guide users through your UI: steps anchored on elements, ordered into guides that can cross pages, with lifecycle hooks, modal and passive modes, triggers and persistence.
+Guide users through your UI: steps anchored on elements, ordered into guides that can cross pages, with lifecycle hooks and persistence.
 
-> Status: alpha. The vanilla entry (core, DOM, placement, spotlight), the React bindings (`@ui-registries/guide/react`) and the registry items (tour frame, spotlight, hint, welcome dialog, Next.js router adapter) are available. API may change.
+> Status: alpha. The vanilla entry (core, DOM, placement, spotlight), the React bindings (`@ui-registries/guide/react`) and the registry items (tour frame, spotlight, welcome dialog, Next.js router adapter) are available. API may change.
 
 ## Install
 
@@ -50,9 +50,11 @@ guides.next("onboarding");
 guides.end("onboarding", "completed");
 ```
 
-In a browser, the manager resolves targets in the DOM (registered anchors first, then the step's `target`), waits for them (`MutationObserver`), scrolls modal steps into view (`scroll: { behavior, block, lock }`, `"auto"` respects `prefers-reduced-motion`), tracks them while active (`ResizeObserver`, scroll, resize, `visualViewport`) and starts `visible` guides with an `IntersectionObserver`. Without `window`, nothing resolves and no run becomes active.
+In a browser, the manager resolves targets in the DOM (registered anchors first, then the step's `target`), waits for them (`MutationObserver`), scrolls them into view (`scroll: { behavior, block, lock }`, `"auto"` respects `prefers-reduced-motion`) and tracks them while active (`ResizeObserver`, scroll, resize, `visualViewport`). Without `window`, nothing resolves and no run becomes active.
 
 The manager exposes a slow state (`getState` / `subscribe`: runs and records) and a fast layout channel (`getLayout` / `subscribeLayout`). In e2e tests or the console, exposing it is enough: `window.__guides = guides`.
+
+One guide runs at a time: starting another one is refused, unless `start(id, { replace: true })` ends the current run first. Only `start()` starts a guide.
 
 ## Geometry
 
@@ -75,7 +77,7 @@ if (layout) {
     sideOffset: 16,
     margin: 20,
     view: layout.view,
-    // Modal: avoid covering the (padded) spotlights.
+    // Avoid covering the (padded) spotlights.
     obstacles: layout.rects.map((r) => ({
       x: r.x - 8,
       y: r.y - 8,
@@ -122,7 +124,7 @@ function CreateGroupButton() {
 // Frame: one per active run; position, aria and data attributes in floatingProps.
 function TourFrame() {
   return (
-    <GuideFrame select={(run) => run.guide.mode === "modal"}>
+    <GuideFrame>
       {(frame) => (
         <Card {...frame.floatingProps}>
           <frame.Content />
@@ -136,14 +138,14 @@ function TourFrame() {
   );
 }
 
-// Veil: full while the modal run transitions, one hole per target once active.
+// Veil: full while the run transitions, one hole per target once active.
 function Veil() {
   const { active, clipPath } = useGuideSpotlight();
   return active ? <div className="fixed inset-0 bg-black/50" style={{ clipPath }} /> : null;
 }
 ```
 
-`useGuide(selector?)` returns the state (or the selected slice) with `start`, `next`, `prev`, `goTo`, `end` and `resetRecord`; `useGuideRun(guideId)` returns a run or `null`. `useGuideAnchor` also takes `lifecycle` (local hooks) and `enabled`. Besides `floatingProps`, a Frame receives `frame.rects`, the targets' rects followed while the step is active, to draw on the target itself (a hint's beacon).
+`useGuide(selector?)` returns the state (or the selected slice) with `start`, `next`, `prev`, `goTo`, `end` and `resetRecord`; `useGuideRun(guideId)` returns a run or `null`. `useGuideAnchor` also takes `lifecycle` (local hooks) and `enabled`.
 
 `GuideRoot` pushes the router and its pathname in a layout effect, which runs after the layout effects of its children: start guides from events or `useEffect`, not from a child's `useLayoutEffect` on its first commit (a route would find no router yet).
 
@@ -153,10 +155,9 @@ The shadcn registry ships the visible parts for base-nova (Base UI), built on th
 
 | Item | Role |
 | --- | --- |
-| `tour-frame` | `TourFrame`: Frame of the modal runs (`Card` + `Button`): content, "Step 1 of 3", Skip / Previous / Next / Finish. Skip is hidden when the step is not dismissible. Props: `labels`, `stepLabel`, `className`. Also `TourTitle` / `TourDescription`, which set the aria ids. |
+| `tour-frame` | `TourFrame`: Frame of the run (`Card` + `Button`): content, "Step 1 of 3", Skip / Previous / Next / Finish. Skip is hidden when the step is not dismissible. Props: `labels`, `stepLabel`, `className`. Also `TourTitle` / `TourDescription`, which set the aria ids. |
 | `guide-spotlight` | `GuideSpotlight`: `bg-black/50` veil with one hole per target; a click dismisses the run (`closeOnClick`, default `true`). |
-| `hint` | `Hint`: Frame of the passive runs: a pulsing beacon on the target (a `button` with `aria-expanded`, placed from `frame.rects`), the content in a popover on click (focused then, and kept open on the next step after Next), Next / Got it, and a close button (`end("dismissed")`, also Escape while the focus is in the hint). Props: `labels`, `className`, `beaconClassName`. Also `HintTitle` / `HintDescription`. |
-| `welcome-dialog` | `WelcomeDialog`: `AlertDialog` proposing a `manual` guide once hydrated: Start, or Resume / Start over for an in-progress record, and Skip. |
+| `welcome-dialog` | `WelcomeDialog`: `AlertDialog` proposing a guide once hydrated: Start, or Resume / Start over for an in-progress record, and Skip. |
 | `next-router-adapter` | `nextRouterAdapter({ router, pathname })` for the App Router. |
 
 ```sh
@@ -172,7 +173,6 @@ pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/next-router-adapter
   {children}
   <GuideSpotlight />
   <TourFrame labels={{ finish: "Got it" }} />
-  <Hint />
   <WelcomeDialog
     guideId="onboarding"
     title="Welcome!"

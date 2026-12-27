@@ -94,7 +94,7 @@ export function WelcomeDialog({
   }
 
   // `offer === null`: the guide started or got a record elsewhere (another
-  // tab, a `visible` trigger) while the dialog was open.
+  // tab, a `start()`) while the dialog was open.
   const open =
     enabled && !closed && (decided ?? null) !== null && offer !== null;
   const resuming = decided === "resume";

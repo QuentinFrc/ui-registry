@@ -1,0 +1,26 @@
+export const metadata = {
+  title: "Running a guide",
+  description:
+    "How a guide starts, and what it does while it runs.",
+};
+
+# Running a guide
+
+A guide starts when you call `start()`, and only then: from a button, an effect, or the registry's `welcome-dialog`, which offers it on the first visit.
+
+```tsx
+const { start } = useGuide();
+
+<Button onClick={() => start("onboarding")}>Take the tour</Button>
+```
+
+**One guide runs at a time.** Starting a second one is refused (`start()` returns `false`), unless you pass `{ replace: true }`: the current run ends, its record stays in progress, and the new one starts.
+
+While it runs, a guide:
+
+- covers the page with a veil, with a spotlight on each target, which stays clickable;
+- scrolls each target into view;
+- moves the focus into the frame, and gives it back at the end;
+- listens to the keyboard: Escape dismisses it, the arrows go to the previous and next steps. `keyboard: false` on the manager turns this off.
+
+The veil and the frame are yours: `guide-spotlight` and `tour-frame` in the registry.

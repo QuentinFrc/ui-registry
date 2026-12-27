@@ -3,18 +3,13 @@ import { defineGuide } from "../src/guide.js";
 import { createFakeDriver, flush, mountedSteps, setup } from "./helpers.js";
 
 describe("manager events", () => {
-  it("emits start, step, suspend, resume and end with their payloads", async () => {
+  it("emits start, step and end with their payloads", async () => {
     const fake = createFakeDriver();
-    const [a, b, h] = mountedSteps(fake, "a", "b", "h");
+    const [a, b] = mountedSteps(fake, "a", "b");
     const { manager, events } = await setup({
-      guides: [
-        defineGuide({ id: "tour", steps: [a, b] }),
-        defineGuide({ id: "hint", mode: "passive", steps: [h] }),
-      ],
+      guides: [defineGuide({ id: "tour", steps: [a, b] })],
       fake,
     });
-    manager.start("hint");
-    await flush();
     manager.start("tour");
     await flush();
     manager.next("tour");
@@ -28,27 +23,10 @@ describe("manager events", () => {
     expect(events).toEqual([
       {
         type: "start",
-        guideId: "hint",
-        stepId: "h",
-        resumed: false,
-        trigger: "manual",
-      },
-      {
-        type: "step",
-        guideId: "hint",
-        stepId: "h",
-        index: 0,
-        from: null,
-        direction: "forward",
-      },
-      {
-        type: "start",
         guideId: "tour",
         stepId: "a",
         resumed: false,
-        trigger: "manual",
       },
-      { type: "suspend", guideId: "hint" },
       {
         type: "step",
         guideId: "tour",
@@ -82,7 +60,6 @@ describe("manager events", () => {
         direction: "jump",
       },
       { type: "end", guideId: "tour", stepId: "b", reason: "completed" },
-      { type: "resume", guideId: "hint" },
     ]);
   });
 

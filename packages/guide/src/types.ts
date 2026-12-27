@@ -4,7 +4,6 @@
 
 export type Side = "top" | "bottom" | "left" | "right";
 export type Align = "start" | "center" | "end";
-export type GuideMode = "modal" | "passive";
 export type Direction = "forward" | "backward" | "jump";
 export type MissingAction = "skip" | "end";
 
@@ -130,38 +129,23 @@ export type OnError = (
   ctx: OnErrorContext
 ) => ErrorAction | Promise<ErrorAction>;
 
-export type GuideTrigger =
-  | "manual"
-  | "visible"
-  | { on: "visible"; delay?: number; threshold?: number };
-
-export type ResolvedTrigger =
-  | { on: "manual" }
-  | { on: "visible"; delay: number; threshold: number };
-
 export interface GuideOptions {
   dismissible?: boolean;
   hookTimeout?: number;
   id: string;
-  /** Default `"modal"`. */
-  mode?: GuideMode;
   onError?: OnError;
   onMissing?: MissingAction;
   steps: readonly (GuideStep | GuideEntry)[];
-  /** Default `"manual"`. */
-  trigger?: GuideTrigger;
   /** Default 1. Bumping it ignores older records. */
   version?: number;
   waitTimeout?: number;
-  /** Eligibility (trigger and start). Default: always true. */
+  /** Eligibility, checked at start. Default: always true. */
   when?: (ctx: WhenContext) => boolean;
 }
 
 export type Guide = Readonly<{
   id: string;
   version: number;
-  mode: GuideMode;
-  trigger: ResolvedTrigger;
   when: ((ctx: WhenContext) => boolean) | undefined;
   dismissible: boolean | undefined;
   onMissing: MissingAction | undefined;
@@ -190,7 +174,7 @@ export interface GuideStorage {
   subscribe?(notify: () => void): () => void;
 }
 
-export type RunStatus = "transitioning" | "active" | "suspended";
+export type RunStatus = "transitioning" | "active";
 
 export interface GuideRun {
   /** Resolved for the current entry. */
@@ -246,15 +230,12 @@ export type EndReason =
   | "replaced"
   | "destroyed";
 
-export type StartTrigger = "manual" | "visible";
-
 export type GuideEvent =
   | {
       type: "start";
       guideId: string;
       stepId: string;
       resumed: boolean;
-      trigger: StartTrigger;
     }
   | {
       type: "step";
@@ -265,7 +246,6 @@ export type GuideEvent =
       direction: Direction;
     }
   | { type: "missing"; guideId: string; stepId: string; action: MissingAction }
-  | { type: "suspend" | "resume"; guideId: string }
   | {
       type: "end";
       guideId: string;
@@ -309,7 +289,7 @@ export interface ScrollOptions {
 export interface StartOptions {
   /** `"resume"` (default when the record is `in-progress`), `"start"`, or a step id. */
   from?: "resume" | "start" | (string & {});
-  /** Ends the current modal run (`"replaced"`) before starting. */
+  /** Ends the current run (`"replaced"`) before starting. */
   replace?: boolean;
 }
 
@@ -371,8 +351,6 @@ export interface GuideManager {
     options?: AnchorOptions
   ): () => void;
   registerContent(stepId: string, entry: unknown): () => void;
-  /** Frame element of a run (used by `/react` for keyboard focus checks). */
-  registerFrame(guideId: string, element: Element): () => void;
   registerLifecycle(stepId: string, hooks: StepLifecycle): () => void;
   resetRecord(guideId: string): void;
   setRouter(router: GuideRouter | null): void;

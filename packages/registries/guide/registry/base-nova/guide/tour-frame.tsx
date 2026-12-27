@@ -1,6 +1,5 @@
 "use client";
 
-import type { GuideRun } from "@ui-registries/guide";
 import { GuideFrame, type WithGuideContext } from "@ui-registries/guide/react";
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,8 +23,6 @@ const DEFAULT_LABELS: TourFrameLabels = {
 const defaultStepLabel = ({ current, total }: StepLabelMeta) =>
   `Step ${current} of ${total}`;
 
-const isModal = (run: GuideRun) => run.guide.mode === "modal";
-
 export interface StepLabelMeta {
   current: number;
   total: number;
@@ -40,7 +37,7 @@ export interface TourFrameProps {
 }
 
 /**
- * Frame of the modal runs: the step's content, a counter and the
+ * Frame of the run: the step's content, a counter and the
  * Skip / Previous / Next / Finish controls. Mount once, inside `<GuideRoot>`,
  * next to `<GuideSpotlight />`.
  */
@@ -51,7 +48,7 @@ export function TourFrame({
 }: TourFrameProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
   return (
-    <GuideFrame select={isModal}>
+    <GuideFrame>
       {(frame) => (
         <Card
           {...frame.floatingProps}

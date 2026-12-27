@@ -27,11 +27,11 @@ const mountTarget = (id: string) => {
 };
 
 describe("useGuideSpotlight", () => {
-  it("is inactive without a modal run", async () => {
+  it("is inactive without a run", async () => {
     mountTarget("a");
     const step = createGuideStep({ id: "a", target: "#a" });
     const { manager } = await createManager({
-      guides: [defineGuide({ id: "hint", mode: "passive", steps: [step] })],
+      guides: [tour([step])],
     });
     const { result } = renderHook(() => useGuideSpotlight(), {
       wrapper: wrapper(manager),
@@ -42,14 +42,9 @@ describe("useGuideSpotlight", () => {
       rects: [],
       run: null,
     });
-    act(() => {
-      manager.start("hint");
-    });
-    await settle();
-    expect(result.current.active).toBe(false);
   });
 
-  it("follows the modal run: full veil while transitioning, holes once active", async () => {
+  it("follows the run: full veil while transitioning, holes once active", async () => {
     const target = mountTarget("a");
     mountTarget("b");
     const a = createGuideStep({ id: "a", target: "#a", spotlightPadding: 4 });
@@ -101,7 +96,7 @@ describe("useGuideSpotlight", () => {
     expect(result.current.active).toBe(false);
   });
 
-  it("follows the modal run started while the previous one is still ending", async () => {
+  it("follows the run started while the previous one is still ending", async () => {
     mountTarget("a");
     mountTarget("b");
     const a = createGuideStep({ id: "a", target: "#a" });

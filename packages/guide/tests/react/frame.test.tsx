@@ -16,7 +16,6 @@ import type { GuideManager, GuideStep, Rect } from "../../src/types.js";
 import {
   createManager,
   FLOATING,
-  frames as fakeFrames,
   observers,
   RECT,
   rectAttr,
@@ -76,8 +75,7 @@ const start = async (manager: GuideManager, guideId = "tour") => {
   await settle();
 };
 
-const hint = (steps: GuideStep[]) =>
-  defineGuide({ id: "hint", mode: "passive", steps });
+const other = (steps: GuideStep[]) => defineGuide({ id: "other", steps });
 
 describe("GuideFrame", () => {
   it("renders nothing without an active run", async () => {
@@ -95,9 +93,9 @@ describe("GuideFrame", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("renders one Frame per active run, and hides suspended runs by default", async () => {
+  it("follows the run from one guide to the next", async () => {
     const { manager } = await createManager({
-      guides: [tour([a]), hint([b])],
+      guides: [tour([a]), other([b])],
     });
     render(
       <App manager={manager}>
@@ -106,42 +104,34 @@ describe("GuideFrame", () => {
         <Frame />
       </App>
     );
-    await start(manager, "hint");
-    expect(screen.getByTestId("frame-hint").textContent).toBe("hint:b1/1");
     await start(manager);
-    expect(runOf(manager, "hint")?.status).toBe("suspended");
-    expect(screen.queryByTestId("frame-hint")).toBeNull();
     expect(screen.getByTestId("frame-tour").textContent).toBe("tour:a1/1");
     act(() => {
-      manager.end("tour");
+      manager.start("other", { replace: true });
     });
     await settle();
-    expect(screen.getByTestId("frame-hint")).toBeDefined();
+    expect(screen.queryByTestId("frame-tour")).toBeNull();
+    expect(screen.getByTestId("frame-other").textContent).toBe("other:b1/1");
   });
 
   it("narrows the runs with select", async () => {
     const { manager } = await createManager({
-      guides: [tour([a]), hint([b])],
+      guides: [tour([a]), other([b])],
     });
     render(
       <App manager={manager}>
         <Target step={a} />
         <Target step={b} />
-        <Frame select={(run) => run.guide.mode === "passive"} />
+        <Frame select={(run) => run.guide.id === "other"} />
       </App>
     );
     await start(manager);
     expect(screen.queryByTestId("frame-tour")).toBeNull();
-    await start(manager, "hint");
-    expect(runOf(manager, "hint")?.status).toBe("suspended");
-    expect(screen.queryByTestId("frame-hint")).toBeNull();
     act(() => {
-      manager.end("tour");
+      manager.start("other", { replace: true });
     });
     await settle();
-    expect(screen.getByTestId("frame-hint").getAttribute("data-mode")).toBe(
-      "passive"
-    );
+    expect(screen.getByTestId("frame-other")).toBeDefined();
   });
 
   it("portals the Frames into a container", async () => {
@@ -189,7 +179,6 @@ describe("GuideFrame", () => {
       "aria-describedby": frame.ids.description,
       "data-side": "bottom",
       "data-align": "center",
-      "data-mode": "modal",
       tabIndex: -1,
     });
     expect(frame).toMatchObject({
@@ -197,9 +186,7 @@ describe("GuideFrame", () => {
       total: 1,
       isFirst: true,
       isLast: true,
-      mode: "modal",
       dismissible: true,
-      rects: [RECT],
       run: runOf(manager, "tour"),
     });
     const element = screen.getByTestId("frame-tour");
@@ -272,7 +259,7 @@ describe("GuideFrame", () => {
   });
 
   it("follows a floating element replaced while its step is active", async () => {
-    const { manager } = await createManager({ guides: [hint([b])] });
+    const { manager } = await createManager({ guides: [other([b])] });
     const Swapping = ({ variant }: { variant: string }) => (
       <GuideFrame>
         {(frame) => (
@@ -293,7 +280,7 @@ describe("GuideFrame", () => {
         <Swapping variant="narrow" />
       </App>
     );
-    await start(manager, "hint");
+    await start(manager, "other");
     expect(screen.getByTestId("frame-narrow").style.left).toBe("140px");
     view.rerender(
       <App manager={manager}>
@@ -304,45 +291,6 @@ describe("GuideFrame", () => {
     const wide = screen.getByTestId("frame-wide");
     // Re-measured: 100 + (200 - 200) / 2.
     expect(wide.style.left).toBe("100px");
-    // Registered as the run's Frame: Escape inside it ends the run.
-    fireEvent.keyDown(wide, { key: "Escape" });
-    await settle();
-    expect(runOf(manager, "hint")).toBeNull();
-  });
-
-  it("exposes the targets' rects, followed while active, even without a mounted floating element", async () => {
-    const { manager } = await createManager({ guides: [hint([b])] });
-    const rects: Rect[][] = [];
-    // A hint: draws on the target, its floating popover is not mounted yet.
-    const Beacon = () => (
-      <GuideFrame>
-        {(frame) => {
-          rects.push(frame.rects);
-          return <span data-testid="beacon" />;
-        }}
-      </GuideFrame>
-    );
-    render(
-      <App manager={manager}>
-        <Target step={b} />
-        <Beacon />
-      </App>
-    );
-    await start(manager, "hint");
-    expect(screen.getByTestId("beacon")).toBeDefined();
-    expect(rects.at(-1)).toEqual([RECT]);
-
-    const moved = { ...RECT, x: 400 };
-    screen.getByText("b").setAttribute("data-rect", rectAttr(moved));
-    act(() => {
-      for (const observer of observers.resize) {
-        observer.trigger();
-      }
-    });
-    act(() => {
-      fakeFrames.flush();
-    });
-    expect(rects.at(-1)).toEqual([moved]);
   });
 
   it("works without ResizeObserver", async () => {
@@ -422,7 +370,7 @@ describe("GuideFrame", () => {
 });
 
 describe("GuideFrame: focus", () => {
-  it("takes the focus in modal and gives it back at the end", async () => {
+  it("takes the focus and gives it back at the end", async () => {
     const { manager } = await createManager({ guides: [tour([a, b])] });
     render(
       <App manager={manager}>
@@ -447,28 +395,5 @@ describe("GuideFrame: focus", () => {
     });
     await settle();
     expect(document.activeElement).toBe(field);
-  });
-
-  it("never steals the focus in passive; Escape inside its Frame ends it", async () => {
-    const { manager } = await createManager({ guides: [hint([b])] });
-    render(
-      <App manager={manager}>
-        <input data-testid="field" />
-        <Target step={b} />
-        <Frame />
-      </App>
-    );
-    const field = screen.getByTestId("field");
-    field.focus();
-    await start(manager, "hint");
-    const frame = screen.getByTestId("frame-hint");
-    expect(frame.getAttribute("aria-modal")).toBe("false");
-    expect(document.activeElement).toBe(field);
-    fireEvent.keyDown(field, { key: "Escape" });
-    await settle();
-    expect(runOf(manager, "hint")).not.toBeNull();
-    fireEvent.keyDown(frame, { key: "Escape" });
-    await settle();
-    expect(runOf(manager, "hint")).toBeNull();
   });
 });

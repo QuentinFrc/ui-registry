@@ -1,9 +1,4 @@
-import type {
-  GuideDriver,
-  KeyIntent,
-  ResolvedScrollOptions,
-  VisibilityRequest,
-} from "./driver.js";
+import type { GuideDriver, ResolvedScrollOptions } from "./driver.js";
 import { largestRect } from "./geometry.js";
 import type { Rect, Size } from "./types.js";
 
@@ -14,8 +9,6 @@ const HANDLED_KEYS = new Set(["Escape", "ArrowLeft", "ArrowRight"]);
 const EDITABLE =
   "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-
-const noop = (): void => undefined;
 
 type Listenable = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
@@ -224,7 +217,7 @@ const isEditable = (target: EventTarget | null): boolean =>
 const hasModifier = (event: KeyboardEvent): boolean =>
   event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 
-const listenKeys = (handler: (intent: KeyIntent) => boolean) =>
+const listenKeys = (handler: (key: string) => boolean) =>
   listen(document, "keydown", (event) => {
     const keyboard = event as KeyboardEvent;
     if (
@@ -241,7 +234,7 @@ const listenKeys = (handler: (intent: KeyIntent) => boolean) =>
     ) {
       return;
     }
-    if (handler({ key: keyboard.key, target: keyboard.target })) {
+    if (handler(keyboard.key)) {
       keyboard.preventDefault();
     }
   });
@@ -276,63 +269,6 @@ const track = (
   return runAll(cleanups);
 };
 
-const observeVisibility = ({
-  resolve,
-  subscribe,
-  threshold,
-  onChange,
-}: VisibilityRequest): (() => void) => {
-  if (typeof IntersectionObserver === "undefined") {
-    return noop;
-  }
-  const visible = new Set<Element>();
-  let observed = new Set<Element>();
-  let reported = false;
-  const report = () => {
-    const now = visible.size > 0;
-    if (now !== reported) {
-      reported = now;
-      onChange(now);
-    }
-  };
-  const observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting && entry.intersectionRatio >= threshold) {
-          visible.add(entry.target);
-        } else {
-          visible.delete(entry.target);
-        }
-      }
-      report();
-    },
-    { threshold }
-  );
-  const sync = () => {
-    const next = new Set(resolve());
-    for (const element of observed) {
-      if (!next.has(element)) {
-        observer.unobserve(element);
-        visible.delete(element);
-      }
-    }
-    for (const element of next) {
-      if (!observed.has(element)) {
-        observer.observe(element);
-      }
-    }
-    observed = next;
-    report();
-  };
-  const cleanups = [
-    () => observer.disconnect(),
-    observeChildList(sync),
-    subscribe(sync),
-  ];
-  sync();
-  return runAll(cleanups);
-};
-
 /**
  * Driver backed by the real DOM. Default of the manager when `window` exists.
  *
@@ -345,7 +281,6 @@ const observeVisibility = ({
  *   visible; `"auto"` respects `prefers-reduced-motion`; a smooth scroll
  *   settles on `scrollend` (captured on `document`) or after 500 ms.
  * - Keys: one `keydown` listener on `document`.
- * - `visible` trigger: `IntersectionObserver`.
  *
  * @internal
  */
@@ -353,25 +288,12 @@ export const createDomDriver = (): GuideDriver => ({
   query: (selector) => [...document.querySelectorAll(selector)],
   measure: toRect,
   viewport: viewportSize,
-  isInViewport: (element) => {
-    const rect = toRect(element);
-    const { width, height } = viewportSize();
-    return (
-      rect.x < width &&
-      rect.y < height &&
-      rect.x + rect.width > 0 &&
-      rect.y + rect.height > 0
-    );
-  },
-  contains: (container, node) =>
-    node instanceof Node && container.contains(node),
   watch,
   scrollIntoView,
   lockScroll,
   captureFocus,
   listenKeys,
   track,
-  observeVisibility,
 });
 
 /** DOM driver in a browser, headless driver elsewhere (server, workers). */

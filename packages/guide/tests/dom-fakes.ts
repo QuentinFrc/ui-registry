@@ -106,59 +106,12 @@ export class FakeResizeObserver {
   }
 }
 
-export class FakeIntersectionObserver {
-  static instances: FakeIntersectionObserver[] = [];
-  readonly callback: IntersectionObserverCallback;
-  readonly options: IntersectionObserverInit | undefined;
-  readonly targets = new Set<Element>();
-  disconnected = false;
-
-  constructor(
-    callback: IntersectionObserverCallback,
-    options?: IntersectionObserverInit
-  ) {
-    this.callback = callback;
-    this.options = options;
-    FakeIntersectionObserver.instances.push(this);
-  }
-
-  observe(target: Element) {
-    this.targets.add(target);
-  }
-
-  unobserve(target: Element) {
-    this.targets.delete(target);
-  }
-
-  disconnect() {
-    this.disconnected = true;
-    this.targets.clear();
-  }
-
-  /** Reports the intersection ratio of an observed target. */
-  emit(target: Element, ratio: number) {
-    this.callback(
-      [
-        {
-          target,
-          isIntersecting: ratio > 0,
-          intersectionRatio: ratio,
-        } as IntersectionObserverEntry,
-      ],
-      this as unknown as IntersectionObserver
-    );
-  }
-}
-
 /** Installs the fake observers; returns their instance lists. */
 export const installObservers = () => {
   FakeResizeObserver.instances = [];
-  FakeIntersectionObserver.instances = [];
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
-  vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
   return {
     resize: FakeResizeObserver.instances,
-    intersection: FakeIntersectionObserver.instances,
   };
 };
 
