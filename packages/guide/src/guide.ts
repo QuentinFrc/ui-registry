@@ -4,11 +4,7 @@ import type {
   GuideOptions,
   GuideRoute,
   GuideStep,
-  GuideTrigger,
-  ResolvedTrigger,
 } from "./types.js";
-
-const DEFAULT_VISIBLE_THRESHOLD = 0.5;
 
 const isEntry = (value: GuideStep | GuideEntry): value is GuideEntry =>
   "step" in value;
@@ -25,20 +21,6 @@ export const onPage = (
   steps: readonly (GuideStep | GuideEntry)[]
 ): GuideEntry[] => steps.map((value) => ({ ...normalizeEntry(value), route }));
 
-const resolveTrigger = (trigger: GuideTrigger | undefined): ResolvedTrigger => {
-  if (trigger === undefined || trigger === "manual") {
-    return { on: "manual" };
-  }
-  if (trigger === "visible") {
-    return { on: "visible", delay: 0, threshold: DEFAULT_VISIBLE_THRESHOLD };
-  }
-  return {
-    on: "visible",
-    delay: trigger.delay ?? 0,
-    threshold: trigger.threshold ?? DEFAULT_VISIBLE_THRESHOLD,
-  };
-};
-
 const assertUniqueSteps = (id: string, entries: readonly GuideEntry[]) => {
   const seen = new Set<string>();
   for (const { step } of entries) {
@@ -52,8 +34,8 @@ const assertUniqueSteps = (id: string, entries: readonly GuideEntry[]) => {
 };
 
 /**
- * Declares a guide: ordered steps (bare or entries), pages, lifecycle, mode,
- * trigger and persistence options. Returns a frozen, normalized guide.
+ * Declares a guide: ordered steps (bare or entries), pages, lifecycle
+ * and persistence options. Returns a frozen, normalized guide.
  */
 export const defineGuide = (options: GuideOptions): Guide => {
   if (typeof options.id !== "string" || options.id.length === 0) {
@@ -71,8 +53,6 @@ export const defineGuide = (options: GuideOptions): Guide => {
   return Object.freeze({
     id: options.id,
     version: options.version ?? 1,
-    mode: options.mode ?? "modal",
-    trigger: Object.freeze(resolveTrigger(options.trigger)),
     when: options.when,
     dismissible: options.dismissible,
     onMissing: options.onMissing,

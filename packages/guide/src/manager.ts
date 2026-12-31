@@ -7,7 +7,7 @@ import {
 } from "./async.js";
 import { warn } from "./dev.js";
 import { createDomDriver, hasDom } from "./dom-driver.js";
-import type { GuideDriver, KeyIntent } from "./driver.js";
+import type { GuideDriver } from "./driver.js";
 import { matchRoute } from "./guide.js";
 import { createHeadlessDriver } from "./headless-driver.js";
 import {
@@ -42,7 +42,6 @@ import type {
   HookContext,
   Rect,
   StartOptions,
-  StartTrigger,
   StepLifecycle,
 } from "./types.js";
 
@@ -82,14 +81,6 @@ interface StartPoint {
   direction: Direction;
   index: number;
   resumed: boolean;
-}
-
-/** An armed `visible` trigger. */
-interface Watcher {
-  /** Observed step (first step, or the in-progress record's). */
-  stepId: string;
-  stop: () => void;
-  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 /** One `current → target` request of a run (§7). */
@@ -203,7 +194,6 @@ export const createGuideManager = (
   const anchors = new Map<string, Map<Element, AnchorOptions>>();
   const contents = new Map<string, { entry: unknown }[]>();
   const lifecycles = new Map<string, StepLifecycle[]>();
-  const frames = new Map<string, Element>();
   /** Local write counter, and the count of each guide's latest write. */
   let writeCount = 0;
   const writtenAt = new Map<string, number>();
@@ -213,12 +203,6 @@ export const createGuideManager = (
   const whenHydrated = new Promise<void>((resolve) => {
     markHydrated = resolve;
   });
-  /** Guides that already had a run: the `visible` trigger does not re-arm. */
-  const handled = new Set<string>();
-  const queue: string[] = [];
-  /** Armed `visible` triggers (callers check `watchers.has` first). */
-  const watchers = new Map<string, Watcher>();
-
   // ---------------------------------------------------------------------------
   // Events & state
 
@@ -239,12 +223,12 @@ export const createGuideManager = (
   const currentStepId = (run: RunInternal): string | null =>
     currentEntry(run)?.step.id ?? null;
 
-  const buildSnapshot = (run: RunInternal, suspended: boolean): GuideRun => {
+  const buildSnapshot = (run: RunInternal): GuideRun => {
     const entry = currentEntry(run);
     const index = entry ? run.current : run.target;
     return {
       guide: run.guide,
-      status: suspended ? "suspended" : run.phase,
+      status: run.phase,
       step: entry?.step ?? null,
       entry,
       entries: run.entries,
@@ -265,30 +249,17 @@ export const createGuideManager = (
       .some((other) => other.guide.id === run.guide.id);
 
   const refresh = () => {
-    const modalRunning = runs.some((run) => run.guide.mode === "modal");
-    const visible = runs.filter((run) => !isSuperseded(run));
-    const events: GuideEvent[] = [];
-    for (const run of visible) {
-      const suspended = run.guide.mode === "passive" && modalRunning;
-      const wasSuspended = run.snapshot?.status === "suspended";
-      if (suspended !== wasSuspended) {
-        events.push({
-          type: suspended ? "suspend" : "resume",
-          guideId: run.guide.id,
-        });
-      }
-      run.snapshot = buildSnapshot(run, suspended);
+    const listed = runs.filter((run) => !isSuperseded(run));
+    for (const run of listed) {
+      run.snapshot = buildSnapshot(run);
     }
     state = {
-      runs: visible.map((run) => run.snapshot as GuideRun),
+      runs: listed.map((run) => run.snapshot as GuideRun),
       records,
       hydrated,
     };
     for (const listener of [...listeners]) {
       listener();
-    }
-    for (const event of events) {
-      emit(event);
     }
   };
 
@@ -368,7 +339,6 @@ export const createGuideManager = (
     records = next;
     hydrated = true;
     refresh();
-    syncTriggers();
     markHydrated();
   };
 
@@ -433,15 +403,9 @@ export const createGuideManager = (
       (anchor) => anchor.content === true
     );
 
-  const isReady = (run: RunInternal, step: GuideStep): boolean => {
-    const targets =
-      run.guide.mode === "passive"
-        ? sizedTargets(step).filter((element) => driver.isInViewport(element))
-        : sizedTargets(step);
-    return (
-      targets.length > 0 && (!expectsContent(step.id) || contents.has(step.id))
-    );
-  };
+  const isReady = (step: GuideStep): boolean =>
+    sizedTargets(step).length > 0 &&
+    (!expectsContent(step.id) || contents.has(step.id));
 
   const subscribeChanges = (notify: () => void) => {
     const stopWatching = driver.watch(notify);
@@ -692,14 +656,7 @@ export const createGuideManager = (
     }
   };
 
-  const scrollTo = async (
-    run: RunInternal,
-    step: GuideStep,
-    signal: AbortSignal
-  ) => {
-    if (run.guide.mode !== "modal") {
-      return;
-    }
+  const scrollTo = async (step: GuideStep, signal: AbortSignal) => {
     await withAbort(
       driver
         .scrollIntoView(sizedTargets(step), defaults.scroll, signal)
@@ -709,13 +666,12 @@ export const createGuideManager = (
   };
 
   const waitForEntry = (
-    run: RunInternal,
     entry: GuideEntry,
     options: ResolvedEntryOptions,
     signal: AbortSignal
   ) =>
     waitUntil(
-      () => isReady(run, entry.step),
+      () => isReady(entry.step),
       subscribeChanges,
       options.waitTimeout,
       signal
@@ -783,12 +739,12 @@ export const createGuideManager = (
       await ensureRoute(run, t, to);
       await runHook(to.beforeEnter, "beforeEnter", run, t, to);
       const options = entryOptions(run, to);
-      if (!(await waitForEntry(run, to, options, t.signal))) {
+      if (!(await waitForEntry(to, options, t.signal))) {
         await handleMissing(run, t, to);
         return;
       }
       await runLocalHooks("beforeEnter", run, t, to);
-      await scrollTo(run, to.step, t.signal);
+      await scrollTo(to.step, t.signal);
       commit(run, t, from, to);
       if (from) {
         await runLocalHooks("afterLeave", run, t, from);
@@ -879,8 +835,8 @@ export const createGuideManager = (
       left: true,
     };
     try {
-      if (await waitForEntry(run, entry, entryOptions(run, entry), signal)) {
-        await scrollTo(run, entry.step, signal);
+      if (await waitForEntry(entry, entryOptions(run, entry), signal)) {
+        await scrollTo(entry.step, signal);
         returnToCurrent(run);
         return;
       }
@@ -1001,8 +957,8 @@ export const createGuideManager = (
     }
   };
 
-  const modalRun = (): RunInternal | undefined =>
-    runs.find((run) => run.guide.mode === "modal" && !run.ending);
+  const currentRun = (): RunInternal | undefined =>
+    runs.find((run) => !run.ending);
 
   const release = (run: RunInternal, reason: EndReason) => {
     for (const fn of run.releases.reverse()) {
@@ -1020,10 +976,6 @@ export const createGuideManager = (
       reason,
     });
     refresh();
-    if (run.guide.mode === "modal") {
-      processQueue();
-    }
-    syncTriggers();
   };
 
   const endRun = async (
@@ -1098,25 +1050,22 @@ export const createGuideManager = (
     if (!isWhenOk(guide)) {
       return "the guide is not eligible (`when`)";
     }
-    const existing = guide.mode === "modal" ? modalRun() : undefined;
+    const existing = currentRun();
     if (existing && !replace) {
-      return `the modal guide "${existing.guide.id}" is running (use \`replace\`)`;
+      return `the guide "${existing.guide.id}" is running (use \`replace\`)`;
     }
     return existing ?? null;
   };
 
   /**
-   * A modal run starting while another one is still ending (`replace`, or a
+   * A run starting while another one is still ending (`replace`, or a
    * start during its cleanup) inherits its focus restore and scroll unlock:
    * capturing again would restore the focus to the leaving Frame and nest
    * the scroll lock (the inner lock would restore `overflow: hidden`).
    */
   const takeOverOrCapture = (run: RunInternal) => {
     const leaving = runs.find(
-      (other) =>
-        other.ending &&
-        other.guide.mode === "modal" &&
-        other.releases.length > 0
+      (other) => other.ending && other.releases.length > 0
     );
     if (leaving) {
       run.releases = leaving.releases.splice(0);
@@ -1132,8 +1081,7 @@ export const createGuideManager = (
   const launch = (
     run: RunInternal,
     start: StartPoint,
-    from: StartOptions["from"],
-    trigger: StartTrigger
+    from: StartOptions["from"]
   ) => {
     const announce = (index: number, resumed: boolean) =>
       emit({
@@ -1141,7 +1089,6 @@ export const createGuideManager = (
         guideId: run.guide.id,
         stepId: (run.entries[index] as GuideEntry).step.id,
         resumed,
-        trigger,
       });
     const begin = (point: StartPoint) => {
       announce(point.index, point.resumed);
@@ -1171,8 +1118,7 @@ export const createGuideManager = (
 
   const startRun = (
     guide: Guide,
-    { from, replace = false }: StartOptions,
-    trigger: StartTrigger
+    { from, replace = false }: StartOptions
   ): boolean => {
     const check = checkStart(guide, replace);
     if (typeof check === "string") {
@@ -1192,11 +1138,6 @@ export const createGuideManager = (
     if (check) {
       endRun(check, "replaced");
     }
-    const queued = queue.indexOf(guide.id);
-    if (queued >= 0) {
-      queue.splice(queued, 1);
-    }
-    handled.add(guide.id);
     const run: RunInternal = {
       guide,
       entries,
@@ -1214,110 +1155,10 @@ export const createGuideManager = (
     if (defaults.keyboard && !unbindKeys) {
       unbindKeys = driver.listenKeys(onKey);
     }
-    if (guide.mode === "modal") {
-      takeOverOrCapture(run);
-    }
-    syncTriggers();
-    launch(run, start, from, trigger);
+    takeOverOrCapture(run);
+    launch(run, start, from);
     return true;
   };
-
-  // ---------------------------------------------------------------------------
-  // Triggers (§4)
-
-  const allowsAutoStart = (guide: Guide) => {
-    const record = records[guide.id];
-    return !record || record.status === "in-progress";
-  };
-
-  const isEligible = (guide: Guide) =>
-    isWhenOk(guide) && allowsAutoStart(guide);
-
-  const triggerStep = (guide: Guide): GuideStep => {
-    const record = records[guide.id];
-    const resumed = guide.steps.find(
-      (entry) =>
-        record?.status === "in-progress" && entry.step.id === record.stepId
-    );
-    return (resumed ?? (guide.steps[0] as GuideEntry)).step;
-  };
-
-  const fire = (guide: Guide) => {
-    if (!isEligible(guide)) {
-      return;
-    }
-    if (guide.mode === "modal" && modalRun()) {
-      queue.push(guide.id);
-      syncTriggers();
-      return;
-    }
-    startRun(guide, {}, "visible");
-  };
-
-  const disarm = (guideId: string) => {
-    const watcher = watchers.get(guideId) as Watcher;
-    clearTimeout(watcher.timer);
-    watcher.stop();
-    watchers.delete(guideId);
-  };
-
-  const arm = (guide: Guide, delay: number, threshold: number) => {
-    const step = triggerStep(guide);
-    const watcher: Watcher = { stepId: step.id, stop: noop, timer: undefined };
-    watchers.set(guide.id, watcher);
-    watcher.stop = driver.observeVisibility({
-      resolve: () => resolveElements(step),
-      subscribe: (notify) => {
-        registryListeners.add(notify);
-        return () => registryListeners.delete(notify);
-      },
-      threshold,
-      onChange: (visible) => {
-        clearTimeout(watcher.timer);
-        if (!visible) {
-          return;
-        }
-        if (delay > 0) {
-          watcher.timer = setTimeout(() => fire(guide), delay);
-        } else {
-          fire(guide);
-        }
-      },
-    });
-  };
-
-  const shouldArm = (guide: Guide) =>
-    !(destroyed || handled.has(guide.id) || queue.includes(guide.id)) &&
-    hydrated &&
-    allowsAutoStart(guide);
-
-  function syncTriggers() {
-    for (const guide of guides.values()) {
-      const { trigger } = guide;
-      if (trigger.on === "manual") {
-        continue;
-      }
-      const wanted = shouldArm(guide);
-      const armed = watchers.get(guide.id);
-      // Re-armed when the step to observe changed (record written elsewhere,
-      // `resetRecord`).
-      if (armed && !(wanted && armed.stepId === triggerStep(guide).id)) {
-        disarm(guide.id);
-      }
-      if (wanted && !watchers.has(guide.id)) {
-        arm(guide, trigger.delay, trigger.threshold);
-      }
-    }
-  }
-
-  function processQueue() {
-    while (queue.length > 0 && !modalRun()) {
-      const guide = guides.get(queue.shift() as string) as Guide;
-      if (isEligible(guide)) {
-        startRun(guide, {}, "visible");
-      }
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Keyboard (§3)
@@ -1373,7 +1214,6 @@ export const createGuideManager = (
         stepId
       )
     );
-    syncTriggers();
     emit({
       type: "end",
       guideId,
@@ -1402,28 +1242,19 @@ export const createGuideManager = (
     return true;
   };
 
-  function onKey({ key, target }: KeyIntent): boolean {
-    const modal = modalRun();
-    if (modal) {
-      const { id } = modal.guide;
-      if (key === "Escape") {
-        return end(id);
-      }
-      if (key === "ArrowRight") {
-        return next(id);
-      }
-      return key === "ArrowLeft" && prev(id);
-    }
-    if (key !== "Escape") {
+  function onKey(key: string): boolean {
+    const run = currentRun();
+    if (!run) {
       return false;
     }
-    const focused = runs.find((run) => {
-      const frame = frames.get(run.guide.id);
-      return (
-        !run.ending && frame !== undefined && driver.contains(frame, target)
-      );
-    });
-    return focused ? end(focused.guide.id) : false;
+    const { id } = run.guide;
+    if (key === "Escape") {
+      return end(id);
+    }
+    if (key === "ArrowRight") {
+      return next(id);
+    }
+    return key === "ArrowLeft" && prev(id);
   }
 
   // ---------------------------------------------------------------------------
@@ -1470,15 +1301,6 @@ export const createGuideManager = (
       list.splice(list.indexOf(hooks), 1);
       if (list.length === 0) {
         lifecycles.delete(stepId);
-      }
-    });
-  };
-
-  const registerFrame = (guideId: string, element: Element) => {
-    frames.set(guideId, element);
-    return once(() => {
-      if (frames.get(guideId) === element) {
-        frames.delete(guideId);
       }
     });
   };
@@ -1530,7 +1352,7 @@ export const createGuideManager = (
       if (!guide) {
         return refuse(guideId, "unknown guide");
       }
-      return startRun(guide, startOptions, "manual");
+      return startRun(guide, startOptions);
     },
     next,
     prev,
@@ -1550,9 +1372,7 @@ export const createGuideManager = (
       if (!guide) {
         return;
       }
-      handled.delete(guideId);
       writeRecord(guide, null);
-      syncTriggers();
     },
     setRouter: (next) => {
       router = next;
@@ -1565,7 +1385,6 @@ export const createGuideManager = (
     registerContent,
     getContent: (stepId) => contents.get(stepId)?.at(-1)?.entry,
     registerLifecycle,
-    registerFrame,
     destroy: () => {
       if (destroyed) {
         return;
@@ -1573,10 +1392,6 @@ export const createGuideManager = (
       destroyed = true;
       for (const run of [...runs]) {
         endRun(run, "destroyed");
-      }
-      queue.length = 0;
-      for (const guideId of [...watchers.keys()]) {
-        disarm(guideId);
       }
       unsubscribeStorage();
     },

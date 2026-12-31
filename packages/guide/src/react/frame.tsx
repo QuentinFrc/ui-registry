@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { warn } from "../dev.js";
 import { inflateRect } from "../geometry.js";
-import type { GuideRun, GuideState, Rect, Size } from "../types.js";
+import type { GuideRun, GuideState, Size } from "../types.js";
 import {
   type ActiveRun,
   type ContentSlot,
@@ -89,8 +89,6 @@ const FrameContent = () => {
   return slot ? <SlotContent ctx={ctx} slot={slot} /> : null;
 };
 
-const NO_RECTS: Rect[] = [];
-
 const sameSize = (a: Size | null, b: Size): boolean =>
   a !== null && a.width === b.width && a.height === b.height;
 
@@ -103,25 +101,18 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
   const { manager, idPrefix } = useGuideRoot("GuideFrame");
   const guideId = run.guide.id;
   const stepId = run.step.id;
-  const modal = run.guide.mode === "modal";
   const layout = useGuideLayout(manager, guideId);
   const [floating, setFloating] = useState<HTMLElement | null>(null);
   const [size, setSize] = useState<Size | null>(null);
 
-  const ref = useCallback(
-    (element: HTMLElement | null) => {
-      if (!element) {
-        return;
-      }
-      setFloating(element);
-      const unregister = manager.registerFrame(guideId, element);
-      return () => {
-        unregister();
-        setFloating((current) => (current === element ? null : current));
-      };
-    },
-    [manager, guideId]
-  );
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element) {
+      return;
+    }
+    setFloating(element);
+    return () =>
+      setFloating((current) => (current === element ? null : current));
+  }, []);
 
   // Size of the floating element: measured once, then on resize.
   useLayoutEffect(() => {
@@ -157,23 +148,21 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
           sideOffset: presentation.sideOffset,
           margin: presentation.margin,
           view: layout.view,
-          // Modal: the padded spotlights stay uncovered.
-          obstacles: modal
-            ? layout.rects.map((rect) =>
-                inflateRect(rect, presentation.spotlightPadding)
-              )
-            : [],
+          // The padded spotlights stay uncovered.
+          obstacles: layout.rects.map((rect) =>
+            inflateRect(rect, presentation.spotlightPadding)
+          ),
         })
       : null;
   const placed = position !== null;
 
-  // Modal: the Frame takes the focus on each active step (the manager
-  // restores it at the end of the run). Passive: never.
+  // The Frame takes the focus on each active step (the manager restores it at
+  // the end of the run).
   useEffect(() => {
-    if (modal && placed && floating && stepId) {
+    if (placed && floating && stepId) {
       floating.focus({ preventScroll: true });
     }
-  }, [modal, placed, floating, stepId]);
+  }, [placed, floating, stepId]);
 
   const ctx = useMemo(
     () => createGuideContext(manager, run, idPrefix),
@@ -184,7 +173,6 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
     run,
     Content: FrameContent,
     placed,
-    rects: layout?.rects ?? NO_RECTS,
     floatingProps: {
       ref,
       style: {
@@ -194,12 +182,11 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
         ...(placed ? {} : { visibility: "hidden" }),
       },
       role: "dialog",
-      "aria-modal": modal,
+      "aria-modal": true,
       "aria-labelledby": ctx.ids.title,
       "aria-describedby": ctx.ids.description,
       "data-side": position?.side ?? presentation?.side ?? run.step.side,
       "data-align": position?.align ?? presentation?.align ?? run.step.align,
-      "data-mode": run.guide.mode,
       tabIndex: -1,
     },
   };
@@ -209,8 +196,8 @@ const FrameItem = ({ run, children }: FrameItemProps) => {
 };
 
 /**
- * Headless Frame: renders `children(frame)` for each selected run (active,
- * not suspended; `select` narrows them). Position, aria and data attributes
+ * Headless Frame: renders `children(frame)` for each selected run (active;
+ * `select` narrows them). Position, aria and data attributes
  * are in `frame.floatingProps`, the step's content in `<frame.Content />`.
  */
 export const GuideFrame = ({

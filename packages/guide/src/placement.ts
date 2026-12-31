@@ -82,8 +82,8 @@ const placeOnSide = (
  *    element is centered in the view.
  * 2. Without obstacle, the requested side is kept.
  * 3. Otherwise, the first side of "requested → opposite → perpendiculars"
- *    whose position does not overlap any obstacle (the padded spotlights, in
- *    modal) wins. When every side collides, the requested side is kept.
+ *    whose position does not overlap any obstacle (the padded spotlights)
+ *    wins. When every side collides, the requested side is kept.
  * 4. Every position is clamped in the view, `margin` away from its edges.
  *
  * Returns the **effective** side (the one actually used), so that arrows and

@@ -1,6 +1,5 @@
 // A mock app window with a guide run on it: the veil with a spotlight hole on
-// a button, the tour frame next to it, and a hint beacon elsewhere. Pure
-// markup on theme tokens, so it follows light and dark mode.
+// a button and the tour frame next to it. Pure markup on theme tokens, so it follows light and dark mode.
 
 const Bar = ({ className }: { className: string }) => (
   <span className={`block rounded-full bg-foreground/10 ${className}`} />
@@ -62,12 +61,6 @@ export function TourIllustration() {
                 </span>
               </div>
             </div>
-
-            {/* Hint beacon */}
-            <span className="absolute bottom-[38%] left-[18%] z-20 flex size-2.5 transition-transform duration-300 group-hover:scale-125">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
-              <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
-            </span>
           </div>
         </div>
       </div>

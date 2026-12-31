@@ -139,7 +139,6 @@ export const createGuideContext = (
   return {
     guide,
     step,
-    mode: guide.mode,
     index,
     total,
     isFirst: index === 0,

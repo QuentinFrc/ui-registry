@@ -18,8 +18,6 @@ describe("defineGuide", () => {
     expect(guide).toMatchObject({
       id: "g",
       version: 1,
-      mode: "modal",
-      trigger: { on: "manual" },
       when: undefined,
       dismissible: undefined,
       onMissing: undefined,
@@ -36,8 +34,6 @@ describe("defineGuide", () => {
     const guide = defineGuide({
       id: "g",
       version: 3,
-      mode: "passive",
-      trigger: "manual",
       when,
       dismissible: false,
       onMissing: "end",
@@ -48,33 +44,12 @@ describe("defineGuide", () => {
     });
     expect(guide).toMatchObject({
       version: 3,
-      mode: "passive",
       when,
       dismissible: false,
       onMissing: "end",
       waitTimeout: 10,
       hookTimeout: 20,
       onError,
-    });
-  });
-
-  it("normalizes triggers", () => {
-    const trigger = (value: Parameters<typeof defineGuide>[0]["trigger"]) =>
-      defineGuide({ id: "g", trigger: value, steps: [one] }).trigger;
-    expect(trigger("visible")).toEqual({
-      on: "visible",
-      delay: 0,
-      threshold: 0.5,
-    });
-    expect(trigger({ on: "visible" })).toEqual({
-      on: "visible",
-      delay: 0,
-      threshold: 0.5,
-    });
-    expect(trigger({ on: "visible", delay: 200, threshold: 1 })).toEqual({
-      on: "visible",
-      delay: 200,
-      threshold: 1,
     });
   });
 

@@ -5,13 +5,12 @@ import {
   hasDom,
   SCROLL_END_FALLBACK,
 } from "../src/dom-driver.js";
-import type { KeyIntent, ResolvedScrollOptions } from "../src/driver.js";
+import type { ResolvedScrollOptions } from "../src/driver.js";
 import {
   installFrames,
   installObservers,
   installReducedMotion,
   mountElement,
-  setRect,
   setViewport,
   stubScrollIntoView,
 } from "./dom-fakes.js";
@@ -71,35 +70,6 @@ describe("dom driver: targets", () => {
     const driver = createDomDriver();
     const element = mountElement(RECT);
     expect(driver.measure(element)).toEqual(RECT);
-  });
-
-  it("knows whether an element intersects the viewport", () => {
-    const driver = createDomDriver();
-    const element = mountElement(RECT);
-    expect(driver.isInViewport(element)).toBe(true);
-    for (const rect of [
-      BELOW,
-      { x: 1000, y: 10, width: 10, height: 10 },
-      { x: -20, y: 10, width: 20, height: 10 },
-      { x: 10, y: -20, width: 10, height: 20 },
-    ]) {
-      setRect(element, rect);
-      expect(driver.isInViewport(element)).toBe(false);
-    }
-    setRect(element, { x: -5, y: -5, width: 10, height: 10 });
-    expect(driver.isInViewport(element)).toBe(true);
-  });
-
-  it("checks containment of DOM nodes only", () => {
-    const driver = createDomDriver();
-    const frame = mountElement(RECT);
-    const inner = mountElement(RECT, {}, frame);
-    const outer = mountElement(RECT);
-    expect(driver.contains(frame, inner)).toBe(true);
-    expect(driver.contains(frame, frame)).toBe(true);
-    expect(driver.contains(frame, outer)).toBe(false);
-    expect(driver.contains(frame, null)).toBe(false);
-    expect(driver.contains(frame, { name: "fake" })).toBe(false);
   });
 });
 
@@ -454,13 +424,10 @@ describe("dom driver: keyboard", () => {
 
   it("hands the handled keys to the handler and prevents their default", () => {
     const driver = createDomDriver();
-    const handler = vi.fn((_intent: KeyIntent) => true);
+    const handler = vi.fn((_key: string) => true);
     const stop = driver.listenKeys(handler);
     expect(press("Escape").defaultPrevented).toBe(true);
-    expect(handler).toHaveBeenCalledWith({
-      key: "Escape",
-      target: document.body,
-    });
+    expect(handler).toHaveBeenCalledWith("Escape");
     expect(press("ArrowRight").defaultPrevented).toBe(true);
     expect(press("Enter").defaultPrevented).toBe(false);
     expect(handler).toHaveBeenCalledTimes(2);
@@ -478,7 +445,7 @@ describe("dom driver: keyboard", () => {
 
   it("ignores prevented, composing, modified and in-field arrows", () => {
     const driver = createDomDriver();
-    const handler = vi.fn((_intent: KeyIntent) => true);
+    const handler = vi.fn((_key: string) => true);
     const stop = driver.listenKeys(handler);
     const input = document.createElement("input");
     const editable = document.createElement("div");
@@ -510,112 +477,11 @@ describe("dom driver: keyboard", () => {
     document.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true })
     );
-    expect(handler.mock.calls.map(([intent]) => intent.key)).toEqual([
+    expect(handler.mock.calls.map(([key]) => key)).toEqual([
       "Escape",
       "ArrowLeft",
       "ArrowRight",
     ]);
     stop();
-  });
-});
-
-describe("dom driver: visibility", () => {
-  const request = (
-    resolve: () => readonly Element[],
-    onChange = vi.fn(),
-    threshold = 0.5
-  ) => {
-    const notifiers = new Set<() => void>();
-    return {
-      onChange,
-      notify: () => {
-        for (const notify of [...notifiers]) {
-          notify();
-        }
-      },
-      notifiers,
-      request: {
-        resolve,
-        threshold,
-        onChange,
-        subscribe: (notify: () => void) => {
-          notifiers.add(notify);
-          return () => notifiers.delete(notify);
-        },
-      },
-    };
-  };
-
-  it("does nothing without IntersectionObserver", () => {
-    const driver = createDomDriver();
-    const { request: visibility, notifiers } = request(() => []);
-    const stop = driver.observeVisibility(visibility);
-    expect(notifiers.size).toBe(0);
-    stop();
-  });
-
-  it("reports when one of the elements crosses the threshold", () => {
-    const observers = installObservers();
-    const driver = createDomDriver();
-    const a = mountElement(RECT);
-    const b = mountElement(RECT);
-    const { request: visibility, onChange } = request(() => [a, b]);
-    const stop = driver.observeVisibility(visibility);
-    const [observer] = observers.intersection;
-    expect(observer?.options).toEqual({ threshold: 0.5 });
-    expect([...(observer?.targets ?? [])]).toEqual([a, b]);
-
-    observer?.emit(a, 0.3);
-    expect(onChange).not.toHaveBeenCalled();
-    observer?.emit(a, 0.5);
-    expect(onChange).toHaveBeenLastCalledWith(true);
-    observer?.emit(b, 1);
-    expect(onChange).toHaveBeenCalledTimes(1);
-    observer?.emit(a, 0);
-    observer?.emit(b, 0.2);
-    expect(onChange).toHaveBeenLastCalledWith(false);
-    expect(onChange).toHaveBeenCalledTimes(2);
-    stop();
-    expect(observer?.disconnected).toBe(true);
-  });
-
-  it("follows the resolved elements on mutations and registrations", async () => {
-    const observers = installObservers();
-    const driver = createDomDriver();
-    let elements: Element[] = [];
-    const {
-      request: visibility,
-      onChange,
-      notify,
-      notifiers,
-    } = request(() => elements, vi.fn(), 0);
-    const stop = driver.observeVisibility(visibility);
-    const [observer] = observers.intersection;
-    expect(observer?.targets.size).toBe(0);
-
-    const a = mountElement(RECT, { class: "target" });
-    elements = [a];
-    await flush();
-    expect([...(observer?.targets ?? [])]).toEqual([a]);
-    observer?.emit(a, 0.1);
-    expect(onChange).toHaveBeenLastCalledWith(true);
-    // Unchanged elements stay observed and visible.
-    notify();
-    expect([...(observer?.targets ?? [])]).toEqual([a]);
-    expect(onChange).toHaveBeenCalledTimes(1);
-
-    // Registration change: `a` is not a target anymore.
-    const b = document.createElement("div");
-    elements = [b];
-    notify();
-    expect([...(observer?.targets ?? [])]).toEqual([b]);
-    expect(onChange).toHaveBeenLastCalledWith(false);
-
-    stop();
-    expect(notifiers.size).toBe(0);
-    elements = [a];
-    mountElement(RECT);
-    await flush();
-    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

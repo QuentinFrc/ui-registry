@@ -41,9 +41,9 @@ export const patterns: readonly Pattern[] = [
   {
     slug: "guide",
     name: "@ui-registries/guide",
-    title: "Walk users through your app with tours and hints.",
+    title: "Walk users through your app with guided tours.",
     description:
-      "Anchored steps, tours across pages and hints. Headless core, shadcn UI.",
+      "Anchored steps and tours that cross pages. Headless core, shadcn UI.",
     status: "alpha",
     href: "/packages/guide",
   },

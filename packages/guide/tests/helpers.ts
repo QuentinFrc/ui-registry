@@ -1,8 +1,4 @@
-import type {
-  GuideDriver,
-  KeyIntent,
-  VisibilityRequest,
-} from "../src/driver.js";
+import type { GuideDriver } from "../src/driver.js";
 import {
   type CreateGuideManagerOptions,
   createGuideManager,
@@ -26,9 +22,7 @@ export const flush = async (rounds = 3): Promise<void> => {
 };
 
 export interface FakeElement {
-  inViewport: boolean;
   name: string;
-  parent: FakeElement | null;
   rect: Rect;
 }
 
@@ -43,8 +37,6 @@ export const fakeElement = (
   ({
     name,
     rect: DEFAULT_RECT,
-    inViewport: true,
-    parent: null,
     ...overrides,
   }) as unknown as Element;
 
@@ -60,7 +52,6 @@ export const createFakeDriver = () => {
   const selectors = new Map<string, Element[]>();
   const watchers = new Set<() => void>();
   const tracked = new Set<TrackRequest>();
-  const visibility = new Set<VisibilityRequest>();
   const calls = {
     capture: 0,
     restore: 0,
@@ -68,7 +59,7 @@ export const createFakeDriver = () => {
     unlock: 0,
     scroll: [] as (readonly Element[])[],
   };
-  let keyHandler: ((intent: KeyIntent) => boolean) | null = null;
+  let keyHandler: ((key: string) => boolean) | null = null;
   let scroll: () => Promise<void> = () => Promise.resolve();
 
   const notify = () => {
@@ -86,17 +77,6 @@ export const createFakeDriver = () => {
     },
     measure: (element) => asFake(element).rect,
     viewport: () => VIEWPORT,
-    isInViewport: (element) => asFake(element).inViewport,
-    contains: (container, node) => {
-      let current = node as FakeElement | null;
-      while (current) {
-        if (current === asFake(container)) {
-          return true;
-        }
-        current = current.parent;
-      }
-      return false;
-    },
     watch: (onChange) => {
       watchers.add(onChange);
       return () => watchers.delete(onChange);
@@ -128,17 +108,12 @@ export const createFakeDriver = () => {
       tracked.add(request);
       return () => tracked.delete(request);
     },
-    observeVisibility: (request) => {
-      visibility.add(request);
-      return () => visibility.delete(request);
-    },
   };
 
   return {
     driver,
     calls,
     tracked,
-    visibility,
     watchers,
     /** Mounts elements for a selector and notifies waiters. */
     mount(selector: string, ...elements: Element[]) {
@@ -158,20 +133,14 @@ export const createFakeDriver = () => {
         request.onChange();
       }
     },
-    press(key: string, target: unknown = null): boolean {
-      return keyHandler ? keyHandler({ key, target }) : false;
+    press(key: string): boolean {
+      return keyHandler ? keyHandler(key) : false;
     },
     get keysBound() {
       return keyHandler !== null;
     },
     setScroll(fn: () => Promise<void>) {
       scroll = fn;
-    },
-    /** Reports visibility to every observer. */
-    setVisible(visible: boolean) {
-      for (const request of [...visibility]) {
-        request.onChange(visible);
-      }
     },
   };
 };

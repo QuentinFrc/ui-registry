@@ -5,14 +5,14 @@
 
 Une lib pour **guider l'utilisateur dans l'UI** : des points ancrés sur des éléments, liés à un contenu
 rendu par l'app, orchestrés en séquences qui peuvent traverser les pages, avec persistance.
-Le package décrit la mécanique ; les usages (tour, hint, annonce) vivent dans le registry.
+Le package décrit la mécanique ; les usages (frame de tour, spotlight, dialogue d'accueil) vivent dans le registry.
 
 ## Vocabulaire
 
 | Terme | Définition |
 |---|---|
 | **Step** | Un point ancré : une cible dans l'UI + des défauts de placement. Donnée vanilla, partageable entre guides. |
-| **Guide** | Une orchestration de steps : ordre, pages, lifecycle, mode, déclencheur, persistance. (Ce qu'on appelait « tour ».) |
+| **Guide** | Une orchestration de steps : ordre, pages, lifecycle, persistance. (Ce qu'on appelait « tour ».) |
 | **Run** | Un guide en cours d'exécution : son step courant, son index, son statut. Au plus un run par guide. |
 | **Record** | L'état persistant d'un guide pour l'utilisateur (en cours, terminé, fermé). |
 | **Frame** | Le conteneur flottant global d'un run (position, chrome : compteur, navigation). Rendu par l'app. |
@@ -31,7 +31,6 @@ Registry `guide` (base-nova, fichiers possédés par l'app une fois installés) 
 |---|---|---|
 | `tour-frame` | component | Frame modale shadcn : contenu, compteur, Passer / Précédent / Suivant / Terminer. Libellés en props, défauts anglais. |
 | `guide-spotlight` | component | Voile `bg-black/50` + trou du spotlight, clic = fermer (si `dismissible`). |
-| `hint` | component | Frame passive : pastille pulsante sur l'ancre, popover au clic, fermer. |
 | `welcome-dialog` | component | Exemple d'auto-start : lit le record, propose Démarrer / Reprendre / Passer. |
 | `next-router-adapter` | lib | `nextRouterAdapter({ router, pathname })`. |
 
@@ -60,9 +59,7 @@ export const createGroupStep = createGuideStep({
 export const onboarding = defineGuide({
   id: "onboarding",
   version: 2,                     // défaut 1 ; bump → record ignoré → reproposé
-  mode: "modal",                  // "modal" | "passive" — défaut "modal"
-  trigger: "manual",              // "manual" | "visible" | { on: "visible", delay?, threshold? } — défaut "manual"
-  when: () => user.role === "teacher", // éligibilité (déclencheur et start) — défaut toujours vrai
+  when: () => user.role === "teacher", // éligibilité, évaluée au start — défaut toujours vrai
   dismissible: true,              // défaut : celui du manager
   onMissing: "skip",              // "skip" | "end" — défaut : celui du manager
   waitTimeout: 3000,
@@ -110,43 +107,25 @@ Pour toute option présente à plusieurs niveaux : **entrée > guide > manager >
 | `hookTimeout` | `10000` ms |
 | `onError` | retourne `"end"` |
 
-## 3. Modes et concurrence
+## 3. Un seul run à la fois
 
-| | `modal` | `passive` |
-|---|---|---|
-| Runs simultanés | **1 seul** run modal à la fois | plusieurs |
-| Voile + spotlight | oui | non |
-| Scroll vers la cible | oui | non (le step attend que l'ancre soit visible) |
-| Focus | pris par la Frame, restauré à la fin | jamais volé |
-| Clavier (Échap, ←/→) | oui, global | Échap seulement si le focus est dans la Frame du run |
-| Effet sur les autres runs | suspend les runs passifs (masqués, état conservé) | aucun |
-
-Règles :
-
-- `start()` d'un guide modal alors qu'un run modal existe : **refusé** (warning dev, retourne `false`),
+- Un run a un voile et un spotlight, amène ses cibles dans la vue, prend le focus (rendu à la fin) et
+  écoute le clavier globalement (Échap, ←/→).
+- `start()` d'un guide alors qu'un autre run existe : **refusé** (warning dev, retourne `false`),
   sauf `start(id, { replace: true })` qui termine le run courant (`end("replaced")`) puis démarre.
-- Un déclenchement automatique (`trigger: "visible"`) d'un guide modal alors qu'un run modal existe :
-  **mis en file** et relancé quand le run modal se termine, si toujours éligible.
-- Pendant qu'un run modal est actif, les runs passifs sont `suspended` : leurs Frames ne se rendent pas,
-  leurs transitions en attente continuent. Ils reprennent à la fin du run modal.
-- Un run par guide : `start()` d'un guide déjà en cours est ignoré (retourne `false`).
+- `start()` d'un guide déjà en cours est ignoré (retourne `false`).
 
-## 4. Déclencheurs
+## 4. Démarrage
 
-- **`"manual"`** : seul `manager.start(id)` démarre le guide.
-- **`"visible"`** : le manager observe (IntersectionObserver) les ancres du step de départ
-  (premier step, ou step du record si `in-progress`). Quand l'une devient visible
-  (`threshold` défaut 0.5, pendant `delay` défaut 0) **et** que le guide est éligible, il démarre seul.
-  - Éligible = `when()` vrai **et** record absent, d'une version antérieure, ou `in-progress` (reprise).
-  - Un guide `completed` ou `dismissed` (version courante) ne se redéclenche jamais seul.
-- Un guide `manual` ne reprend jamais seul après un reload : le record `in-progress` est exposé et
-  l'app (ex. `welcome-dialog`) propose la reprise.
+- Seul `manager.start(id)` démarre un guide : aucun guide ne démarre seul.
+- Un guide ne reprend jamais seul après un reload : le record `in-progress` est exposé et l'app
+  (ex. `welcome-dialog`) propose la reprise.
 
 ## 5. Manager
 
 ```ts
 export const guides = createGuideManager({
-  guides: [onboarding, dealEditorTour, exportHint],
+  guides: [onboarding, dealEditorTour],
   storage: localStorageAdapter(),      // défaut ; memoryAdapter() pour tests
   placement: defaultPlacement,         // stratégie remplaçable (§10)
   collisionContainer: () => null,      // défaut : viewport
@@ -191,7 +170,7 @@ type GuideState = {
 
 type GuideRun = {
   guide: Guide;
-  status: "transitioning" | "active" | "suspended";
+  status: "transitioning" | "active";
   step: GuideStep | null;                           // null pendant la première transition
   entry: GuideEntry | null;
   entries: GuideEntry[];                            // entrées retenues au start (après `when`)
@@ -206,19 +185,18 @@ type GuideRun = {
 Cas général `current → target` d'un run (`start`, `next`, `prev`, `goTo`). Par run, **la dernière
 demande gagne** : une nouvelle demande annule la transition en cours (son `signal` est aborté).
 
-1. `status = "transitioning"`. La Frame se masque ; en modal, le voile reste.
+1. `status = "transitioning"`. La Frame se masque ; le voile reste.
 2. S'il y a un step courant : `beforeLeave` entrée, puis `beforeLeave` local.
 3. **Route** : si `entry.route` ne correspond pas au pathname → `navigate(route)`, attente du pathname
    (`waitTimeout`). Pas de router configuré → erreur `phase: "route"`.
 4. `beforeEnter` entrée.
 5. **Attente** : au moins une cible de taille non nulle (ancre enregistrée ou `target`) **et**, si le step
-   est lié à un contenu via `/react`, contenu enregistré. Borné par `waitTimeout`. En passif, la cible doit
-   aussi être visible dans le viewport (pas de scroll forcé). Délai dépassé → `onMissing` :
+   est lié à un contenu via `/react`, contenu enregistré. Borné par `waitTimeout`. Délai dépassé → `onMissing` :
    - `"skip"` : même direction ; plus de step → `end("completed")` en avant, retour au step courant en
      arrière (ou `end("missing")` s'il n'y en a pas).
    - `"end"` : `end("missing")`.
 6. `beforeEnter` local (enregistré par le composant, donc disponible seulement maintenant).
-7. **Scroll** (modal) : cible amenée dans la vue ; attente de `scrollend` capturé sur `document`
+7. **Scroll** : cible amenée dans la vue ; attente de `scrollend` capturé sur `document`
    (conteneurs imbriqués compris), repli 500 ms.
 8. **Commit** : `status = "active"`, record `{ status: "in-progress", stepId }`, événement `step`.
 9. `afterLeave` du step quitté (local, puis entrée), puis `afterEnter` (entrée, puis local).
@@ -258,7 +236,7 @@ type HookContext = {
    | `replaced`, `destroyed` | inchangé (`in-progress`) |
 
 4. **Libération garantie** (`finally`) : voile, verrou de scroll, listeners clavier, observers, focus
-   restauré (modal). Les runs passifs suspendus reprennent ; la file des déclenchements modaux avance.
+   restauré.
 
 ## 9. Erreurs
 
@@ -296,7 +274,7 @@ Les rects de taille nulle sont filtrés (variantes mobile/desktop masquées).
 coalescés par `requestAnimationFrame`. Pas d'observation d'attributs sur tout le body.
 Ancre démontée pendant un step actif → Frame masquée, retour à l'étape 5 de la transition.
 
-**Scroll** (modal) — pas de verrou par défaut, le spotlight suit. `scroll.lock: true` pose
+**Scroll** — pas de verrou par défaut, le spotlight suit. `scroll.lock: true` pose
 `overflow: hidden` + `scrollbar-gutter: stable` sur le scroller, restaure la valeur inline d'origine.
 
 **Clics** — le voile bloque tout sauf le trou du spotlight ; la cible reste cliquable.
@@ -311,7 +289,7 @@ type PlacementStrategy = (input: {
 ```
 
 `defaultPlacement` reprend l'algo de bridge-training : ancre = plus grand rect ; ordre de repli
-demandé → opposé → perpendiculaires ; évitement des obstacles (spotlights paddés, en modal) ; clamp dans
+demandé → opposé → perpendiculaires ; évitement des obstacles (spotlights paddés) ; clamp dans
 la vue. Il retourne le côté **effectif** (bridge-training exposait le côté demandé).
 
 **Spotlight** — `spotlightPath(rects, padding, viewport)` : `clip-path: path(evenodd, …)`, fusion des
@@ -347,10 +325,9 @@ type GuideStorage = {
 
 ```ts
 type GuideEvent =
-  | { type: "start"; guideId; stepId; resumed: boolean; trigger: "manual" | "visible" }
+  | { type: "start"; guideId; stepId; resumed: boolean }
   | { type: "step"; guideId; stepId; index; from: string | null; direction }
   | { type: "missing"; guideId; stepId; action: "skip" | "end" }
-  | { type: "suspend" | "resume"; guideId }
   | { type: "end"; guideId; stepId: string | null; reason: EndReason }
   | { type: "error"; guideId; stepId: string | null; phase; error: unknown; action?: ErrorAction };
 ```
@@ -364,8 +341,7 @@ type GuideEvent =
 >
   {children}
   <GuideSpotlight />                                   {/* registry */}
-  <TourFrame />                                        {/* registry — runs modaux */}
-  <Hint />                                             {/* registry — runs passifs */}
+  <TourFrame />                                        {/* registry */}
 </GuideRoot>
 ```
 
@@ -376,7 +352,7 @@ type GuideEvent =
 | `useGuideRun(guideId)` | le run d'un guide ou `null` |
 | `useGuideAnchor(step, options?)` | `{ ref, portal }` |
 | `GuideFrame` | headless ; rend `children(frame)` pour chaque run sélectionné |
-| `useGuideSpotlight()` | `{ active, clipPath, rects }` du run modal |
+| `useGuideSpotlight()` | `{ active, clipPath, rects }` du run |
 
 ### `useGuideAnchor`
 
@@ -390,7 +366,7 @@ const { ref } = useGuideAnchor(createGroupStep, {
 });
 
 // besoin d'un provider de l'arbre du composant : rendu local + portal dans la Frame
-const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHint });
+const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHelp });
 return (<><Field ref={ref} />{portal}</>);
 ```
 
@@ -419,7 +395,7 @@ type UseGuideAnchorOptions =
 
 ```ts
 type GuideContext = {
-  guide: Guide; step: GuideStep; mode: "modal" | "passive";
+  guide: Guide; step: GuideStep;
   index: number; total: number; isFirst: boolean; isLast: boolean;
   dismissible: boolean;
   next(): void; prev(): void; end(reason?: "completed" | "dismissed"): void;
@@ -432,7 +408,7 @@ type WithGuideContext<P = {}> = P & { ctx: GuideContext };
 ### `GuideFrame`
 
 ```tsx
-<GuideFrame select={(run) => run.guide.mode === "modal"} container={document.body}>
+<GuideFrame container={document.body}>
   {(frame) => (
     <Card {...frame.floatingProps}>
       <frame.Content />
@@ -451,16 +427,16 @@ type FrameContext = GuideContext & {
     ref: RefCallback<HTMLElement>;
     style: CSSProperties;          // position fixed, top/left, visibility tant que !placed
     role: "dialog";
-    "aria-modal": boolean;         // true en modal
+    "aria-modal": true;
     "aria-labelledby": string; "aria-describedby": string;
-    "data-side": Side; "data-align": Align; "data-mode": "modal" | "passive";
+    "data-side": Side; "data-align": Align;
     tabIndex: -1;
   };
 };
 ```
 
-- `select` : défaut « tous les runs actifs non suspendus » ; une Frame par run sélectionné.
-- Focus (modal) : la Frame prend le focus à chaque step actif ; restauré à la fin du run.
+- `select` : défaut « tous les runs actifs » ; une Frame par run sélectionné.
+- Focus : la Frame prend le focus à chaque step actif ; restauré à la fin du run.
 
 ### Avertissements (dev uniquement)
 
@@ -470,17 +446,15 @@ type FrameContext = GuideContext & {
 - Step actif sans ancre ni contenu à l'expiration de `waitTimeout`.
 - `route` déclarée sans router configuré.
 - `end("dismissed")` refusé car non `dismissible`.
-- `start()` refusé (run modal déjà actif, guide déjà en cours, non éligible).
+- `start()` refusé (un run déjà actif, guide déjà en cours, non éligible).
 
 ## 14. Registry
 
-- **`tour-frame`** : `GuideFrame` sélectionnant les runs modaux ; `Card` + `Button` shadcn ; masque
+- **`tour-frame`** : `GuideFrame` ; `Card` + `Button` shadcn ; masque
   « Passer » si `!ctx.dismissible` ; « Terminer » au dernier step ; animations CSS via `data-side`
   (pas de `motion`). Props : `labels`, `className`, `stepLabel`.
 - **`guide-spotlight`** : `useGuideSpotlight()` ; clic → `end("dismissed")` si `dismissible` (prop
   `closeOnClick`, défaut true).
-- **`hint`** : `GuideFrame` sélectionnant les runs passifs ; pastille pulsante positionnée sur la
-  cible, popover au clic, bouton fermer (`end("dismissed")`).
 - **`welcome-dialog`** : `AlertDialog` shadcn ; ouvert quand `hydrated` et record absent (ou
   `in-progress` → variante « Reprendre ») ; `start` / `end("dismissed")`.
 - **`next-router-adapter`** :
@@ -495,7 +469,7 @@ type FrameContext = GuideContext & {
 
 Seuils vitest (coverage v8) : **100 % lignes et branches** sur l'entrée vanilla, **90 %** sur `/react`.
 Environnements : `node` pour la logique pure, `jsdom` pour le DOM et React. Fakes explicites pour
-`ResizeObserver`, `IntersectionObserver`, `scrollend`, `getBoundingClientRect` (pas de polyfill global).
+`ResizeObserver`, `scrollend`, `getBoundingClientRect` (pas de polyfill global).
 
 Vanilla :
 
@@ -507,13 +481,12 @@ Vanilla :
 | `manager.state` | start/next/prev/goTo/end, index/total, bornes, id inconnu, `when` au start, destroy |
 | `manager.lifecycle` | ordre exact des hooks (entrée/local), direction, from/to |
 | `manager.concurrency` | dernière demande gagne, abort du `signal`, hooks lents |
-| `manager.modes` | exclusivité modale, `replace`, file des déclenchements, suspension/reprise des passifs, un run par guide |
-| `manager.trigger` | `visible` (threshold, delay, éligibilité, reprise, completed/dismissed jamais), `manual` jamais auto |
+| `manager.exclusive` | un seul run, `replace`, reprise du focus et du verrou de scroll |
 | `manager.route` | idempotence, attente pathname, timeout, sans router, route fonction |
 | `manager.missing` | attente puis résolution tardive, skip avant/arrière/bornes, end, ancre démontée en cours |
 | `manager.dismissible` | niveaux, Échap/voile ignorés, `end("dismissed")` refusé, `completed` possible |
 | `manager.errors` | chaque phase × chaque action, priorité guide > manager, stay refusé, retry puis échec, timeout hook, onError qui échoue, nettoyage qui avale, libération complète |
-| `manager.keyboard` | Échap, ←/→, `keyboard: false`, passif (focus dans la Frame uniquement), idle |
+| `manager.keyboard` | Échap, ←/→, `keyboard: false`, idle |
 | `manager.records` | hydratation, resume, version, optimiste + rollback, resetRecord, subscribe |
 | `manager.events` | chaque événement et son payload |
 | `storage` | localStorage (préfixe, JSON invalide, exceptions, cross-tab), memory |
@@ -530,8 +503,7 @@ React : `GuideRoot` (router, pathname), `useGuide` (sélecteur), `useGuideRun`, 
 | Lot | Contenu | Livrable |
 |---|---|---|
 | **1 — Core** | step, guide, `onPage`, options, manager (état multi-run, modes, transitions, lifecycle, route, missing, dismissible, erreurs, records, storage, événements, clavier) — sans DOM réel | package vanilla testé à 100 % |
-| **2 — DOM** | résolution et attente des cibles, suivi, scroll, lock, déclencheur `visible`, `defaultPlacement`, `spotlightPath` | vanilla complet |
+| **2 — DOM** | résolution et attente des cibles, suivi, scroll, lock, `defaultPlacement`, `spotlightPath` | vanilla complet |
 | **3 — React** | `/react` complet | bindings testés |
 | **4 — Tour** | registry `tour-frame`, `guide-spotlight`, `welcome-dialog`, `next-router-adapter` ; page de docs ; catalogue ; changeset | **première publication** |
-| **5 — Hint** | registry `hint` ; section docs | usage passif |
 | Plus tard | adapter floating-ui, adapter React Router, helpers Playwright (`/testing`), spotlight arrondi, item `announcement` | — |

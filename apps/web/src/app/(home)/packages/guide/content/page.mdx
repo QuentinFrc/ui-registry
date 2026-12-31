@@ -16,7 +16,7 @@ useGuideAnchor(step, { content: CreateGroupContent });
 useGuideAnchor(step, { render: (ctx) => <CreateGroupContent ctx={ctx} count={count} /> });
 
 // portal: the content renders in this component's tree (local providers), portaled into the frame.
-const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHint });
+const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHelp });
 return (
   <>
     <Field ref={ref} />
@@ -27,4 +27,4 @@ return (
 
 Pick `content` by default, `render` when the text depends on the component's props or state, and `portal` only when the content needs a provider that the frame, mounted at the root, does not see (a form context, a local store).
 
-Every form receives `ctx`: the guide, the step, `mode`, `index`, `total`, `isFirst`, `isLast`, `dismissible`, `next()`, `prev()`, `end()` and `ids`. `ids.title` and `ids.description` are the ids the frame points `aria-labelledby` and `aria-describedby` at; `TourTitle` and `TourDescription` from the registry set them for you.
+Every form receives `ctx`: the guide, the step, `index`, `total`, `isFirst`, `isLast`, `dismissible`, `next()`, `prev()`, `end()` and `ids`. `ids.title` and `ids.description` are the ids the frame points `aria-labelledby` and `aria-describedby` at; `TourTitle` and `TourDescription` from the registry set them for you.

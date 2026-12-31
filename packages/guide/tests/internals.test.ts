@@ -154,9 +154,6 @@ describe("headless driver", () => {
       height: 0,
     });
     expect(driver.viewport()).toEqual({ width: 0, height: 0 });
-    expect(driver.isInViewport(element)).toBe(false);
-    expect(driver.contains(element, element)).toBe(true);
-    expect(driver.contains(element, null)).toBe(false);
     await expect(
       driver.scrollIntoView([], {} as never, new AbortController().signal)
     ).resolves.toBeUndefined();
@@ -166,12 +163,6 @@ describe("headless driver", () => {
       driver.captureFocus(),
       driver.listenKeys(() => false),
       driver.track([], () => undefined),
-      driver.observeVisibility({
-        resolve: () => [],
-        subscribe: () => () => undefined,
-        threshold: 0.5,
-        onChange: () => undefined,
-      }),
     ]) {
       expect(cleanup()).toBeUndefined();
     }

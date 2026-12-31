@@ -376,7 +376,6 @@ describe("manager records", () => {
           guideId: "tour",
           stepId: "b",
           resumed: false,
-          trigger: "manual",
         },
       ]);
       expect(runOf(manager, "tour")?.step?.id).toBe("b");

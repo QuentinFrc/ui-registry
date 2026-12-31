@@ -175,27 +175,6 @@ describe("manager with the DOM driver: waiting", () => {
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
   });
-
-  it("waits for a passive target to scroll into the viewport", async () => {
-    const element = mountElement({ ...RECT, y: 2000 }, { class: "far" });
-    const scroll = stubScrollIntoView(element);
-    const step = createGuideStep({ id: "a", target: ".far" });
-    const { manager } = await create({
-      guides: [tour([step], { mode: "passive" })],
-    });
-    manager.start("tour");
-    await flush();
-    frames.flush();
-    await flush();
-    expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    setRect(element, { ...RECT, y: 300 });
-    document.dispatchEvent(new Event("scroll"));
-    frames.flush();
-    await flush();
-    expect(runOf(manager, "tour")?.status).toBe("active");
-    // Passive steps never scroll.
-    expect(scroll).not.toHaveBeenCalled();
-  });
 });
 
 describe("manager with the DOM driver: tracking", () => {
@@ -371,7 +350,7 @@ describe("manager with the DOM driver: tracking", () => {
 });
 
 describe("manager with the DOM driver: scroll", () => {
-  it("scrolls a modal target into view and waits for scrollend", async () => {
+  it("scrolls a target into view and waits for scrollend", async () => {
     vi.useFakeTimers();
     const element = mountElement({ ...RECT, y: 2000 }, { class: "far" });
     const scroll = stubScrollIntoView(element);
@@ -395,7 +374,7 @@ describe("manager with the DOM driver: scroll", () => {
     expect(manager.getLayout("tour")?.rects).toEqual([{ ...RECT, y: 0 }]);
   });
 
-  it("locks the scroll during a modal run and restores it at the end", async () => {
+  it("locks the scroll during a run and restores it at the end", async () => {
     mountElement(RECT, { class: "row" });
     const { style } = document.documentElement;
     style.setProperty("overflow", "auto");
@@ -414,7 +393,7 @@ describe("manager with the DOM driver: scroll", () => {
     expect(style.getPropertyValue("scrollbar-gutter")).toBe("");
   });
 
-  it("restores the focus at the end of a modal run", async () => {
+  it("restores the focus at the end of a run", async () => {
     mountElement(RECT, { class: "row" });
     const button = document.createElement("button");
     document.body.append(button);
@@ -444,7 +423,7 @@ describe("manager with the DOM driver: keyboard", () => {
     return event;
   };
 
-  it("binds the modal keys on the document", async () => {
+  it("binds the keys on the document", async () => {
     mountElement(RECT, { id: "a" });
     mountElement(RECT, { id: "b" });
     const a = createGuideStep({ id: "a", target: "#a" });
@@ -462,30 +441,6 @@ describe("manager with the DOM driver: keyboard", () => {
     await flush();
     expect(runOf(manager, "tour")).toBeNull();
     expect(press("Escape").defaultPrevented).toBe(false);
-  });
-
-  it("ends a passive run on Escape only when the focus is in its Frame", async () => {
-    mountElement(RECT, { class: "row" });
-    const step = createGuideStep({ id: "a", target: ".row" });
-    const { manager } = await create({
-      guides: [tour([step], { mode: "passive" })],
-    });
-    manager.start("tour");
-    await flush();
-    const frame = mountElement(RECT);
-    const button = document.createElement("button");
-    frame.append(button);
-    const unregister = manager.registerFrame("tour", frame);
-
-    expect(press("Escape").defaultPrevented).toBe(false);
-    expect(press("ArrowRight", button).defaultPrevented).toBe(false);
-    expect(runOf(manager, "tour")).not.toBeNull();
-    unregister();
-    expect(press("Escape", button).defaultPrevented).toBe(false);
-    manager.registerFrame("tour", frame);
-    expect(press("Escape", button).defaultPrevented).toBe(true);
-    await flush();
-    expect(runOf(manager, "tour")).toBeNull();
   });
 });
 
@@ -534,114 +489,27 @@ describe("manager with the DOM driver: cleanup", () => {
     const step = createGuideStep({ id: "a", target: ".row" });
     const waiting = createGuideStep({ id: "w", target: ".never" });
     const { manager } = await create({
-      guides: [
-        tour([step]),
-        defineGuide({ id: "hint", mode: "passive", steps: [waiting] }),
-        defineGuide({ id: "auto", trigger: "visible", steps: [waiting] }),
-      ],
+      guides: [tour([step, waiting])],
       scroll: { lock: true },
     });
     manager.start("tour");
-    manager.start("hint");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(mutations.observed).toBeGreaterThanOrEqual(3);
+    // Destroyed while waiting for the next target, after tracking the first.
+    manager.next("tour");
+    await flush();
+    expect(runOf(manager, "tour")?.status).toBe("transitioning");
+    expect(mutations.observed).toBeGreaterThanOrEqual(2);
     expect([...live.values()].some((value) => value > 0)).toBe(true);
 
     manager.destroy();
     await flush();
     expect([...live.entries()].filter(([, value]) => value !== 0)).toEqual([]);
     expect(mutations.disconnected).toBe(mutations.observed);
-    for (const observer of [...observers.resize, ...observers.intersection]) {
+    for (const observer of observers.resize) {
       expect(observer.disconnected).toBe(true);
     }
     expect(frames.pending).toBe(0);
     expect(document.documentElement.getAttribute("style") ?? "").toBe("");
-  });
-});
-
-describe("manager with the DOM driver: visible trigger", () => {
-  const record = { status: "in-progress", version: 1, updatedAt: 1 } as const;
-
-  it("starts once an anchor of the first step is visible enough, after the delay", async () => {
-    vi.useFakeTimers();
-    const element = mountElement(RECT, { class: "start" });
-    const step = createGuideStep({ id: "a", target: ".start" });
-    const { manager, events } = await create({
-      guides: [
-        tour([step], {
-          trigger: { on: "visible", threshold: 0.8, delay: 200 },
-        }),
-      ],
-    });
-    const observer = observers.intersection.at(-1);
-    expect(observer?.options).toEqual({ threshold: 0.8 });
-    expect(observer?.targets.has(element)).toBe(true);
-
-    observer?.emit(element, 0.5);
-    await vi.advanceTimersByTimeAsync(500);
-    expect(runOf(manager, "tour")).toBeNull();
-
-    observer?.emit(element, 0.9);
-    await vi.advanceTimersByTimeAsync(100);
-    observer?.emit(element, 0.1);
-    await vi.advanceTimersByTimeAsync(500);
-    expect(runOf(manager, "tour")).toBeNull();
-
-    observer?.emit(element, 1);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(eventsOf(events, "start")).toEqual([
-      expect.objectContaining({ trigger: "visible", resumed: false }),
-    ]);
-    expect(observer?.disconnected).toBe(true);
-  });
-
-  it("observes anchors registered and elements mounted later", async () => {
-    const step = createGuideStep({ id: "a", target: ".start" });
-    const { manager } = await create({
-      guides: [tour([step], { trigger: "visible" })],
-    });
-    const observer = observers.intersection.at(-1);
-    expect(observer?.targets.size).toBe(0);
-
-    const mounted = mountElement(RECT, { class: "start" });
-    await flush();
-    expect(observer?.targets.has(mounted)).toBe(true);
-
-    const anchor = mountElement(RECT);
-    const unregister = manager.registerAnchor("a", anchor);
-    expect([...(observer?.targets ?? [])]).toEqual([anchor]);
-    unregister();
-    expect([...(observer?.targets ?? [])]).toEqual([mounted]);
-
-    observer?.emit(mounted, 0.6);
-    await flush();
-    expect(runOf(manager, "tour")?.status).toBe("active");
-  });
-
-  it("observes the in-progress step to resume, and never a completed guide", async () => {
-    const first = mountElement(RECT, { class: "first" });
-    const second = mountElement(RECT, { class: "second" });
-    const a = createGuideStep({ id: "a", target: ".first" });
-    const b = createGuideStep({ id: "b", target: ".second" });
-    const { manager, events } = await create({
-      guides: [
-        tour([a, b], { trigger: "visible" }),
-        defineGuide({ id: "done", trigger: "visible", steps: [a] }),
-      ],
-      storage: memoryAdapter({
-        tour: { ...record, stepId: "b" },
-        done: { status: "completed", version: 1, updatedAt: 1 },
-      }),
-    });
-    expect(observers.intersection).toHaveLength(1);
-    const observer = observers.intersection[0];
-    expect([...(observer?.targets ?? [])]).toEqual([second]);
-    observer?.emit(second, 1);
-    await flush();
-    expect(runOf(manager, "tour")?.step?.id).toBe("b");
-    expect(eventsOf(events, "start")[0]).toMatchObject({ resumed: true });
-    expect(first.isConnected).toBe(true);
   });
 });

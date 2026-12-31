@@ -11,7 +11,6 @@ import type {
   Align,
   Guide,
   GuideManager,
-  GuideMode,
   GuideRouter,
   GuideRun,
   GuideState,
@@ -32,7 +31,6 @@ export interface GuideContext {
   index: number;
   isFirst: boolean;
   isLast: boolean;
-  mode: GuideMode;
   next(): void;
   prev(): void;
   step: GuideStep;
@@ -101,11 +99,9 @@ export type UseGuideResult<T = GuideState> = GuideActions & { state: T };
 export interface FrameFloatingProps {
   "aria-describedby": string;
   "aria-labelledby": string;
-  /** `true` in modal. */
-  "aria-modal": boolean;
+  "aria-modal": true;
   /** Effective side (after the placement's fallbacks). */
   "data-align": Align;
-  "data-mode": GuideMode;
   "data-side": Side;
   ref: RefCallback<HTMLElement>;
   role: "dialog";
@@ -120,12 +116,6 @@ export type FrameContext = GuideContext & {
   floatingProps: FrameFloatingProps;
   /** `false` during the first measure. */
   placed: boolean;
-  /**
-   * Rects of the step's targets (viewport coordinates, zero-sized ones
-   * filtered), followed while the run is active: to draw on the target
-   * itself, like a hint's beacon. Empty before the first measure.
-   */
-  rects: Rect[];
   run: GuideRun;
 };
 
@@ -133,17 +123,17 @@ export interface GuideFrameProps {
   children: (frame: FrameContext) => ReactNode;
   /** Portal target of the Frames. Default: rendered in place. */
   container?: Element | DocumentFragment | null;
-  /** Which runs get a Frame. Default: every one (active, not suspended). */
+  /** Which runs get a Frame. Default: every one (active). */
   select?: (run: GuideRun) => boolean;
 }
 
 export interface GuideSpotlight {
-  /** A modal run exists (the veil stays during its transitions). */
+  /** A run exists (the veil stays during its transitions). */
   active: boolean;
   /** CSS `clip-path` of the veil; `"none"` (full veil) without targets. */
   clipPath: string;
-  /** Targets of the modal run's active step. */
+  /** Targets of the run's active step. */
   rects: Rect[];
-  /** The modal run, or `null`. */
+  /** The run, or `null`. */
   run: GuideRun | null;
 }

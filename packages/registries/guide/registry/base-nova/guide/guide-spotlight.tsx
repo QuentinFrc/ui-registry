@@ -12,7 +12,7 @@ export interface GuideSpotlightProps {
 }
 
 /**
- * Veil of the modal run: full while it moves between steps, with one hole
+ * Veil of the run: full while it moves between steps, with one hole
  * per target once a step is active. The veil blocks every click but the
  * holes, so the targets stay usable. Mount once, inside `<GuideRoot>`.
  */
