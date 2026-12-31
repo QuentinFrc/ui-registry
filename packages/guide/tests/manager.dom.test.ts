@@ -254,6 +254,7 @@ describe("manager with the DOM driver: tracking", () => {
 
     const second = mountElement({ ...RECT, y: 300 });
     const unregister = internalsOf(manager).registerAnchor("a", second);
+    await flush();
     expect(seen).toEqual([
       expect.objectContaining({ rects: [RECT, { ...RECT, y: 300 }] }),
     ]);
@@ -263,8 +264,10 @@ describe("manager with the DOM driver: tracking", () => {
     ]);
     // A content registration moves nothing: no notification.
     internalsOf(manager).registerContent("a", {});
+    await flush();
     expect(seen).toHaveLength(1);
     unregister();
+    await flush();
     expect(seen).toEqual([
       expect.anything(),
       expect.objectContaining({ rects: [RECT] }),

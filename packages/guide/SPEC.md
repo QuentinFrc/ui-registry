@@ -380,7 +380,9 @@ interface UseGuideAnchorOptions {
 }
 ```
 
-- `ref` : ref callback avec cleanup (React 19), posable sur plusieurs éléments.
+- `ref` : ref callback avec cleanup (React 19), posable sur plusieurs éléments. Plusieurs steps peuvent
+  viser le même élément : un `useGuideAnchor` par step, et une ref qui appelle les deux. Cette ref peut
+  changer à chaque rendu : la perte d'une ancre n'est constatée qu'une fois le commit de React terminé.
 - `content` est **appelé** (`content(ctx)`) : voit la closure, pas de remount. Les hooks vont dans un
   composant qu'il retourne. La dernière version est conservée et la Frame notifiée quand le composant
   re-rend (uniquement quand le step est actif).

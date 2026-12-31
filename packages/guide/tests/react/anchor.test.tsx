@@ -303,6 +303,69 @@ describe("useGuideAnchor: anchors", () => {
     expect(manager.getLayout()?.rects).toEqual([RECT]);
   });
 
+  it("keeps the step active when an inline ref is attached again on each render", async () => {
+    const { manager } = await createManager({ guides: [tour([a])] });
+    let renders = 0;
+    const Inline = ({ label }: { label: string }) => {
+      const { ref } = useGuideAnchor(a, { content: () => label });
+      renders += 1;
+      if (renders > 20) {
+        throw new Error("The anchor re-renders in a loop.");
+      }
+      return (
+        <span data-rect={rectAttr(RECT)} ref={(element) => ref(element)} />
+      );
+    };
+    const view = render(
+      <App manager={manager}>
+        <Inline label="first" />
+      </App>
+    );
+    await start(manager);
+    expect(runOf(manager, "tour")?.status).toBe("active");
+    const statuses: unknown[] = [];
+    manager.subscribe(() => statuses.push(manager.getState().run?.status));
+    view.rerender(
+      <App manager={manager}>
+        <Inline label="second" />
+      </App>
+    );
+    await settle();
+    expect(statuses).toEqual([]);
+    expect(screen.getByTestId("frame-tour").textContent).toBe("second");
+  });
+
+  it("anchors two steps on the same element, each with its content", async () => {
+    const { manager } = await createManager({
+      guides: [tour([a]), defineGuide({ id: "other", steps: [b] })],
+    });
+    const Shared = () => {
+      const { ref: refA } = useGuideAnchor(a, { content: () => "for a" });
+      const { ref: refB } = useGuideAnchor(b, { content: () => "for b" });
+      const ref = (element: Element | null) => {
+        const cleanups = [refA(element), refB(element)];
+        return () => {
+          for (const cleanup of cleanups) {
+            cleanup?.();
+          }
+        };
+      };
+      return <span data-rect={rectAttr(RECT)} ref={ref} />;
+    };
+    render(
+      <App manager={manager}>
+        <Shared />
+      </App>
+    );
+    await start(manager);
+    expect(screen.getByTestId("frame-tour").textContent).toBe("for a");
+    act(() => {
+      manager.start("other", { replace: true });
+    });
+    await settle();
+    expect(screen.getByTestId("frame-other").textContent).toBe("for b");
+  });
+
   it("registers only the anchor without content (empty outlet)", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
     render(

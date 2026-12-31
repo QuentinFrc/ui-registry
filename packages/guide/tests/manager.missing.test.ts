@@ -155,6 +155,7 @@ describe("manager missing", () => {
     expect([...fake.tracked][0]?.elements).toEqual([anchor, second]);
     cleanup();
     cleanup();
+    await flush();
     expect([...fake.tracked][0]?.elements).toEqual([second]);
     cleanupSecond();
   });
@@ -206,6 +207,7 @@ describe("manager missing", () => {
     await flush();
     expect(manager.getLayout()).not.toBeNull();
     cleanup();
+    await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
     expect(manager.getLayout()).toBeNull();
     internalsOf(manager).registerAnchor("a", fakeElement("again"));
@@ -223,8 +225,10 @@ describe("manager missing", () => {
     await flush();
     const extra = fakeElement("extra");
     internalsOf(manager).registerAnchor("a", extra);
+    await flush();
     expect([...fake.tracked][0]?.elements).toEqual([extra]);
     internalsOf(manager).registerAnchor("b", fakeElement("other"));
+    await flush();
     expect(fake.tracked.size).toBe(1);
   });
 

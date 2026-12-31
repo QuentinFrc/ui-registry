@@ -94,11 +94,15 @@ export const createManager = (
     storage: options.storage ?? localStorageAdapter(),
   });
   const registry = createRegistry((stepId) => {
-    const run = currentRun();
-    if (run?.phase === "active" && currentStepId(run) === stepId) {
-      // In place: the layout never goes through `null` for subscribers.
-      layout.update(run);
-    }
+    // Once React is done with the commit: a ref that changes on each render is
+    // detached, then attached again, and the step must not be lost in between.
+    queueMicrotask(() => {
+      const run = currentRun();
+      if (run?.phase === "active" && currentStepId(run) === stepId) {
+        // In place: the layout never goes through `null` for subscribers.
+        layout.update(run);
+      }
+    });
   });
   const targets = createTargets(driver, registry);
   const layout = createLayoutTracker({
