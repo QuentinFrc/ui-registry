@@ -1,147 +1,41 @@
-import {
-  callAsync,
-  GuideTimeoutError,
-  runBounded,
-  waitUntil,
-  withAbort,
-} from "./async.js";
 import { warn } from "./dev.js";
 import { createDomDriver, hasDom } from "./dom-driver.js";
 import type { GuideDriver } from "./driver.js";
-import { matchRoute } from "./guide.js";
 import { createHeadlessDriver } from "./headless-driver.js";
+import { createHookRunner } from "./hooks.js";
 import {
-  type ManagerDefaults,
-  type ResolvedEntryOptions,
-  resolveEntryOptions,
-  resolveGuideHookTimeout,
-  resolveManagerDefaults,
-  resolveOnError,
-} from "./options.js";
+  type GuidePresentation,
+  INTERNALS,
+  type InternalManager,
+} from "./internals.js";
+import { createLayoutTracker } from "./layout.js";
+import { createNavigation } from "./navigation.js";
+import { resolveEntryOptions, resolveManagerDefaults } from "./options.js";
 import { defaultPlacement } from "./placement.js";
-import { resolveStepTarget } from "./step.js";
+import { createRecordStore } from "./records.js";
+import { createRegistry } from "./registry.js";
+import {
+  createRun,
+  currentEntry,
+  currentStepId,
+  type RunInternal,
+  type StartPoint,
+} from "./run.js";
 import { localStorageAdapter } from "./storage.js";
+import { createTargets } from "./targets.js";
+import { createTransitions } from "./transitions.js";
 import type {
-  AnchorOptions,
-  Direction,
   EndReason,
-  ErrorAction,
-  ErrorPhase,
   Guide,
   GuideEntry,
   GuideEvent,
-  GuideLayout,
   GuideManager,
   GuideManagerOptions,
-  GuideRecord,
-  GuideRouter,
   GuideRun,
   GuideState,
   GuideStep,
-  Hook,
-  HookContext,
-  Rect,
   StartOptions,
-  StepLifecycle,
 } from "./types.js";
-
-export type CreateGuideManagerOptions = GuideManagerOptions & {
-  /**
-   * Environment of the manager (DOM access). Defaults to the DOM driver when
-   * `window` exists, to a headless driver otherwise.
-   *
-   * @internal
-   */
-  driver?: GuideDriver;
-};
-
-type LifecyclePhase = keyof StepLifecycle;
-
-/** A run, as the manager tracks it. `snapshot` is the public view. */
-interface RunInternal {
-  controller: AbortController;
-  /** Committed index, `-1` before the first commit. */
-  current: number;
-  ending: boolean;
-  entries: GuideEntry[];
-  guide: Guide;
-  phase: "transitioning" | "active";
-  /** Focus restore, scroll unlock. */
-  releases: (() => void)[];
-  snapshot: GuideRun | null;
-  /** Latest requested index. */
-  target: number;
-  /** Elements observed while active (sized targets at the last measure). */
-  tracked: readonly Element[];
-  untrack: (() => void) | null;
-}
-
-/** Where a run starts. */
-interface StartPoint {
-  direction: Direction;
-  index: number;
-  resumed: boolean;
-}
-
-/** One `current → target` request of a run (§7). */
-interface Transition {
-  attempt: number;
-  direction: Direction;
-  from: number;
-  /** `beforeLeave` of `from` already ran. */
-  left: boolean;
-  signal: AbortSignal;
-  to: number;
-}
-
-/** Failure of a transition stage, attributed to the entry whose hook failed. */
-class StageError extends Error {
-  readonly phase: ErrorPhase;
-  readonly error: unknown;
-  readonly entry: GuideEntry;
-
-  constructor(phase: ErrorPhase, error: unknown, entry: GuideEntry) {
-    super(`Guide transition failed during "${phase}".`);
-    this.name = "StageError";
-    this.phase = phase;
-    this.error = error;
-    this.entry = entry;
-  }
-}
-
-const noop = (): void => undefined;
-
-const once = (fn: () => void): (() => void) => {
-  let called = false;
-  return () => {
-    if (!called) {
-      called = true;
-      fn();
-    }
-  };
-};
-
-const isNonEmpty = ({ width, height }: { width: number; height: number }) =>
-  width > 0 && height > 0;
-
-const sameRect = (a: Rect, b: Rect): boolean =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-
-const sameLayout = (a: GuideLayout, b: GuideLayout): boolean =>
-  a.rects.length === b.rects.length &&
-  a.rects.every((rect, index) => sameRect(rect, b.rects[index] as Rect)) &&
-  sameRect(a.view, b.view) &&
-  a.viewport.width === b.viewport.width &&
-  a.viewport.height === b.viewport.height;
-
-const sameElements = (a: readonly Element[], b: readonly Element[]): boolean =>
-  a.length === b.length && a.every((element, index) => element === b[index]);
-
-const effectiveRecord = (
-  guide: Guide,
-  record: GuideRecord | null
-): GuideRecord | null =>
-  record && record.version >= guide.version ? record : null;
 
 const indexGuides = (guides: readonly Guide[]): Map<string, Guide> => {
   const byId = new Map<string, Guide>();
@@ -163,48 +57,26 @@ const indexGuides = (guides: readonly Guide[]): Map<string, Guide> => {
 };
 
 /**
- * Creates the guide manager: runs, transitions, records and events.
- * Vanilla; all DOM access goes through the (internal) driver.
+ * The manager on a given driver: runs and their start and end, on top of the
+ * records, the registry, the layout and the transitions.
+ *
+ * @internal Tests inject a fake driver; the app calls `createGuideManager`.
  */
-export const createGuideManager = (
-  options: CreateGuideManagerOptions
+export const createManager = (
+  options: GuideManagerOptions,
+  driver: GuideDriver
 ): GuideManager => {
   const guides = indexGuides(options.guides);
-  const defaults: ManagerDefaults = resolveManagerDefaults(options);
-  const storage = options.storage ?? localStorageAdapter();
-  const driver =
-    options.driver ?? (hasDom() ? createDomDriver() : createHeadlessDriver());
+  const defaults = resolveManagerDefaults(options);
 
   let destroyed = false;
+  /** The current run, after those still running their cleanup hooks. */
   let runs: RunInternal[] = [];
-  let records: Record<string, GuideRecord | null> = Object.fromEntries(
-    options.guides.map((guide) => [guide.id, null])
-  );
-  let hydrated = false;
-  let state: GuideState = { runs: [], records, hydrated };
-  let router: GuideRouter | null = null;
-  let pathname = "";
   let unbindKeys: (() => void) | null = null;
-
   const listeners = new Set<() => void>();
-  const pathnameListeners = new Set<() => void>();
-  const registryListeners = new Set<() => void>();
-  const layouts = new Map<string, GuideLayout>();
-  const layoutListeners = new Map<string, Set<() => void>>();
-  const anchors = new Map<string, Map<Element, AnchorOptions>>();
-  const contents = new Map<string, { entry: unknown }[]>();
-  const lifecycles = new Map<string, StepLifecycle[]>();
-  /** Local write counter, and the count of each guide's latest write. */
-  let writeCount = 0;
-  const writtenAt = new Map<string, number>();
-  /** Latest hydration: an older one finishing late is discarded. */
-  let hydrations = 0;
-  let markHydrated: () => void = noop;
-  const whenHydrated = new Promise<void>((resolve) => {
-    markHydrated = resolve;
-  });
-  // ---------------------------------------------------------------------------
-  // Events & state
+
+  const currentRun = (): RunInternal | undefined =>
+    runs.find((run) => !run.ending);
 
   const emit = (event: GuideEvent) => {
     try {
@@ -214,751 +86,82 @@ export const createGuideManager = (
     }
   };
 
-  const entryOptions = (run: RunInternal, entry: GuideEntry) =>
-    resolveEntryOptions(entry, run.guide, defaults);
+  const navigation = createNavigation();
+  const records = createRecordStore({
+    emit,
+    guides: options.guides,
+    onChange: () => refresh(),
+    storage: options.storage ?? localStorageAdapter(),
+  });
+  const registry = createRegistry((stepId) => {
+    // Once React is done with the commit: a ref that changes on each render is
+    // detached, then attached again, and the step must not be lost in between.
+    queueMicrotask(() => {
+      const run = currentRun();
+      if (run?.phase === "active" && currentStepId(run) === stepId) {
+        // In place: the layout never goes through `null` for subscribers.
+        layout.update(run);
+      }
+    });
+  });
+  const targets = createTargets(driver, registry);
+  const layout = createLayoutTracker({
+    collisionContainer: options.collisionContainer,
+    driver,
+    onLost: (run) => transitions.lose(run),
+    targets,
+  });
+  const hooks = createHookRunner({
+    defaults,
+    getManager: () => manager,
+    navigation,
+    registry,
+    targets,
+  });
 
-  const currentEntry = (run: RunInternal): GuideEntry | null =>
-    run.entries[run.current] ?? null;
+  // ---------------------------------------------------------------------------
+  // State (§6)
 
-  const currentStepId = (run: RunInternal): string | null =>
-    currentEntry(run)?.step.id ?? null;
+  const isDismissible = (run: RunInternal): boolean => {
+    const entry = run.entries[run.current] ?? run.entries[run.target];
+    return resolveEntryOptions(entry as GuideEntry, run.guide, defaults)
+      .dismissible;
+  };
 
-  const buildSnapshot = (run: RunInternal): GuideRun => {
+  const snapshot = (run: RunInternal): GuideRun => {
     const entry = currentEntry(run);
-    const index = entry ? run.current : run.target;
     return {
       guide: run.guide,
       status: run.phase,
       step: entry?.step ?? null,
       entry,
       entries: run.entries,
-      index,
+      index: entry ? run.current : run.target,
       total: run.entries.length,
-      dismissible: entryOptions(run, run.entries[index] as GuideEntry)
-        .dismissible,
+      dismissible: isDismissible(run),
     };
   };
 
-  /**
-   * A run still ending (async cleanup) while a newer run of the same guide
-   * started: hidden from the state and its end record is not written.
-   */
-  const isSuperseded = (run: RunInternal): boolean =>
-    runs
-      .slice(runs.indexOf(run) + 1)
-      .some((other) => other.guide.id === run.guide.id);
+  const buildState = (): GuideState => {
+    const latest = runs.at(-1);
+    return {
+      run: latest && !latest.superseded ? snapshot(latest) : null,
+      records: records.all,
+      hydrated: records.hydrated,
+    };
+  };
+
+  let state = buildState();
 
   const refresh = () => {
-    const listed = runs.filter((run) => !isSuperseded(run));
-    for (const run of listed) {
-      run.snapshot = buildSnapshot(run);
-    }
-    state = {
-      runs: listed.map((run) => run.snapshot as GuideRun),
-      records,
-      hydrated,
-    };
+    state = buildState();
     for (const listener of [...listeners]) {
       listener();
     }
   };
 
-  const emitError = (
-    run: RunInternal,
-    failure: StageError,
-    extra: { phase?: "cleanup"; error?: unknown; action?: ErrorAction } = {}
-  ) => {
-    emit({
-      type: "error",
-      guideId: run.guide.id,
-      stepId: failure.entry.step.id,
-      phase: extra.phase ?? failure.phase,
-      error: "error" in extra ? extra.error : failure.error,
-      ...(extra.action ? { action: extra.action } : {}),
-    });
-  };
-
-  // ---------------------------------------------------------------------------
-  // Records
-
-  const writeRecord = (guide: Guide, record: GuideRecord | null) => {
-    const previous = records[guide.id] ?? null;
-    writeCount += 1;
-    writtenAt.set(guide.id, writeCount);
-    records = { ...records, [guide.id]: record };
-    refresh();
-    callAsync(() =>
-      record ? storage.set(guide.id, record) : storage.remove(guide.id)
-    ).catch((error: unknown) => {
-      if (records[guide.id] === record) {
-        records = { ...records, [guide.id]: previous };
-        refresh();
-      }
-      emit({
-        type: "error",
-        guideId: guide.id,
-        stepId: record?.stepId ?? null,
-        phase: "storage",
-        error,
-      });
-    });
-  };
-
-  const readRecord = async (
-    guide: Guide
-  ): Promise<[string, GuideRecord | null]> => {
-    try {
-      return [guide.id, effectiveRecord(guide, await storage.get(guide.id))];
-    } catch (error) {
-      emit({
-        type: "error",
-        guideId: guide.id,
-        stepId: null,
-        phase: "storage",
-        error,
-      });
-      return [guide.id, records[guide.id] ?? null];
-    }
-  };
-
-  const hydrate = async () => {
-    hydrations += 1;
-    const hydration = hydrations;
-    const startedAt = writeCount;
-    const loaded = await Promise.all(options.guides.map(readRecord));
-    if (destroyed || hydration !== hydrations) {
-      return;
-    }
-    const next = { ...records };
-    for (const [guideId, record] of loaded) {
-      // A local write made after this read started is newer: keep it.
-      if ((writtenAt.get(guideId) ?? 0) <= startedAt) {
-        next[guideId] = record;
-      }
-    }
-    records = next;
-    hydrated = true;
-    refresh();
-    markHydrated();
-  };
-
-  const withStepId = (
-    record: Omit<GuideRecord, "stepId">,
-    stepId: string | null | undefined
-  ): GuideRecord => (stepId ? { ...record, stepId } : record);
-
-  const writeEndRecord = (
-    run: RunInternal,
-    reason: EndReason,
-    errorPhase: string
-  ) => {
-    const { guide } = run;
-    const base = { version: guide.version, updatedAt: Date.now() };
-    const stepId = currentStepId(run);
-    if (reason === "completed") {
-      writeRecord(guide, { ...base, status: "completed" });
-    } else if (reason === "dismissed") {
-      writeRecord(guide, withStepId({ ...base, status: "dismissed" }, stepId));
-    } else if (reason === "missing" || reason === "error") {
-      const previous = records[guide.id];
-      if (stepId === null && previous && previous.status !== "in-progress") {
-        // Nothing was shown in this run: a completed or dismissed record
-        // stays as it is (no downgrade to in-progress without a step).
-        return;
-      }
-      const lastStepId =
-        stepId ??
-        (previous?.status === "in-progress" ? previous.stepId : undefined);
-      writeRecord(
-        guide,
-        withStepId(
-          {
-            ...base,
-            status: "in-progress",
-            lastError: { phase: errorPhase, at: base.updatedAt },
-          },
-          lastStepId
-        )
-      );
-    }
-  };
-
-  // ---------------------------------------------------------------------------
-  // Targets & layout
-
-  const resolveElements = (step: GuideStep): Element[] => {
-    const registered = anchors.get(step.id);
-    return registered
-      ? [...registered.keys()]
-      : resolveStepTarget(step.target, driver.query);
-  };
-
-  const sizedTargets = (step: GuideStep): Element[] =>
-    resolveElements(step).filter((element) =>
-      isNonEmpty(driver.measure(element))
-    );
-
-  const expectsContent = (stepId: string): boolean =>
-    [...(anchors.get(stepId)?.values() ?? [])].some(
-      (anchor) => anchor.content === true
-    );
-
-  const isReady = (step: GuideStep): boolean =>
-    sizedTargets(step).length > 0 &&
-    (!expectsContent(step.id) || contents.has(step.id));
-
-  const subscribeChanges = (notify: () => void) => {
-    const stopWatching = driver.watch(notify);
-    registryListeners.add(notify);
-    return () => {
-      stopWatching();
-      registryListeners.delete(notify);
-    };
-  };
-
-  const subscribePathname = (notify: () => void) => {
-    pathnameListeners.add(notify);
-    return () => pathnameListeners.delete(notify);
-  };
-
-  const notifyLayout = (guideId: string) => {
-    for (const listener of [...(layoutListeners.get(guideId) ?? [])]) {
-      listener();
-    }
-  };
-
-  const stopTracking = (run: RunInternal) => {
-    run.untrack?.();
-    run.untrack = null;
-    run.tracked = [];
-    if (layouts.delete(run.guide.id)) {
-      notifyLayout(run.guide.id);
-    }
-  };
-
-  const measureView = (): Rect => {
-    let container: Element | null = null;
-    try {
-      container = options.collisionContainer?.() ?? null;
-    } catch (error) {
-      warn("`collisionContainer` threw: using the viewport.", error);
-    }
-    return container
-      ? driver.measure(container)
-      : { x: 0, y: 0, ...driver.viewport() };
-  };
-
-  /**
-   * Measures the active step's targets. Without any left, the run goes back
-   * to the wait (§10). The observed elements follow the resolved ones: a
-   * target replaced or added (selector matching a re-rendered node) is
-   * observed from then on.
-   */
-  const updateLayout = (run: RunInternal) => {
-    const step = (currentEntry(run) as GuideEntry).step;
-    const elements: Element[] = [];
-    const rects: Rect[] = [];
-    for (const element of resolveElements(step)) {
-      const rect = driver.measure(element);
-      if (isNonEmpty(rect)) {
-        elements.push(element);
-        rects.push(rect);
-      }
-    }
-    if (rects.length === 0) {
-      lose(run);
-      return;
-    }
-    if (!sameElements(run.tracked, elements)) {
-      run.untrack?.();
-      run.tracked = elements;
-      run.untrack = driver.track(elements, () => updateLayout(run));
-    }
-    const layout: GuideLayout = {
-      rects,
-      view: measureView(),
-      viewport: driver.viewport(),
-    };
-    const previous = layouts.get(run.guide.id);
-    // Scroll and resize notifications that do not move anything are dropped.
-    if (!(previous && sameLayout(previous, layout))) {
-      layouts.set(run.guide.id, layout);
-      notifyLayout(run.guide.id);
-    }
-  };
-
-  const startTracking = (run: RunInternal) => {
-    stopTracking(run);
-    updateLayout(run);
-  };
-
-  const setTransitioning = (run: RunInternal) => {
-    stopTracking(run);
-    run.phase = "transitioning";
-    refresh();
-  };
-
-  const returnToCurrent = (run: RunInternal) => {
-    run.phase = "active";
-    run.target = run.current;
-    refresh();
-    startTracking(run);
-  };
-
-  const onRegistryChange = (stepId: string) => {
-    for (const notify of [...registryListeners]) {
-      notify();
-    }
-    for (const run of runs) {
-      if (
-        run.phase === "active" &&
-        !run.ending &&
-        currentStepId(run) === stepId
-      ) {
-        // In place: the layout never goes through `null` for subscribers.
-        updateLayout(run);
-      }
-    }
-  };
-
-  // ---------------------------------------------------------------------------
-  // Hooks & routing
-
-  const navigateTo = async (
-    path: string,
-    timeout: number,
-    signal: AbortSignal
-  ) => {
-    if (matchRoute(path, pathname)) {
-      return;
-    }
-    const current = router;
-    if (!current) {
-      warn(`Cannot navigate to "${path}": no router configured.`);
-      throw new Error("No router configured: call `manager.setRouter()`.");
-    }
-    // The wait starts with the navigation: a `navigate` promise that never
-    // settles is still bounded by `timeout`, and its rejection fails the wait.
-    const failure = new AbortController();
-    callAsync(() => current.navigate(path)).catch((error: unknown) =>
-      failure.abort(error)
-    );
-    const reached = await waitUntil(
-      () => matchRoute(path, pathname),
-      subscribePathname,
-      timeout,
-      AbortSignal.any([signal, failure.signal])
-    );
-    if (!reached) {
-      // Not a `GuideTimeoutError`: inside a hook, that one means the hook's
-      // own `hookTimeout` (phase "timeout").
-      throw new Error(
-        `Pathname did not match "${path}" within ${timeout} ms of navigating.`
-      );
-    }
-  };
-
-  const waitForTarget = (
-    target: GuideStep | string,
-    timeout: number,
-    signal: AbortSignal
-  ) =>
-    waitUntil(
-      () =>
-        (typeof target === "string"
-          ? resolveStepTarget(target, driver.query)
-          : resolveElements(target)
-        ).some((element) => isNonEmpty(driver.measure(element))),
-      subscribeChanges,
-      timeout,
-      signal
-    );
-
-  const hookContext = (
-    run: RunInternal,
-    transition: Transition,
-    signal: AbortSignal
-  ): HookContext => {
-    const to = run.entries[transition.to] as GuideEntry;
-    const { waitTimeout } = entryOptions(run, to);
-    return {
-      guide: run.guide,
-      from: run.entries[transition.from]?.step ?? null,
-      to: to.step,
-      direction: transition.direction,
-      signal,
-      navigate: (path) => navigateTo(path, waitTimeout, signal),
-      pathname,
-      waitFor: (target, timeout = waitTimeout) =>
-        waitForTarget(target, timeout, signal),
-      manager,
-    };
-  };
-
-  const runHook = async (
-    hook: Hook | undefined,
-    phase: LifecyclePhase,
-    run: RunInternal,
-    transition: Transition,
-    entry: GuideEntry
-  ) => {
-    if (!hook) {
-      return;
-    }
-    try {
-      await runBounded(
-        (signal) => hook(hookContext(run, transition, signal)),
-        entryOptions(run, entry).hookTimeout,
-        transition.signal
-      );
-    } catch (error) {
-      throw new StageError(
-        error instanceof GuideTimeoutError ? "timeout" : phase,
-        error,
-        entry
-      );
-    }
-  };
-
-  const runLocalHooks = async (
-    phase: LifecyclePhase,
-    run: RunInternal,
-    transition: Transition,
-    entry: GuideEntry
-  ) => {
-    for (const hooks of [...(lifecycles.get(entry.step.id) ?? [])]) {
-      await runHook(hooks[phase], phase, run, transition, entry);
-    }
-  };
-
-  const ensureRoute = async (
-    run: RunInternal,
-    transition: Transition,
-    entry: GuideEntry
-  ) => {
-    const { route } = entry;
-    if (route === undefined || matchRoute(route, pathname)) {
-      return;
-    }
-    try {
-      if (typeof route !== "string") {
-        throw new Error(
-          `Pathname "${pathname}" does not match the route of step "${entry.step.id}".`
-        );
-      }
-      await navigateTo(
-        route,
-        entryOptions(run, entry).waitTimeout,
-        transition.signal
-      );
-    } catch (error) {
-      throw new StageError("route", error, entry);
-    }
-  };
-
-  const scrollTo = async (step: GuideStep, signal: AbortSignal) => {
-    await withAbort(
-      driver
-        .scrollIntoView(sizedTargets(step), defaults.scroll, signal)
-        .catch(noop),
-      signal
-    );
-  };
-
-  const waitForEntry = (
-    entry: GuideEntry,
-    options: ResolvedEntryOptions,
-    signal: AbortSignal
-  ) =>
-    waitUntil(
-      () => isReady(entry.step),
-      subscribeChanges,
-      options.waitTimeout,
-      signal
-    );
-
-  // ---------------------------------------------------------------------------
-  // Transitions (§7)
-
-  const renewController = (run: RunInternal): AbortSignal => {
-    run.controller.abort();
-    run.controller = new AbortController();
-    return run.controller.signal;
-  };
-
-  const request = (run: RunInternal, to: number, direction: Direction) => {
-    const signal = renewController(run);
-    run.target = to;
-    setTransitioning(run);
-    transition(run, {
-      from: run.current,
-      to,
-      direction,
-      signal,
-      attempt: 1,
-      left: false,
-    });
-  };
-
-  const commit = (
-    run: RunInternal,
-    transition: Transition,
-    from: GuideEntry | null,
-    to: GuideEntry
-  ) => {
-    transition.signal.throwIfAborted();
-    run.current = transition.to;
-    run.target = transition.to;
-    run.phase = "active";
-    writeRecord(run.guide, {
-      status: "in-progress",
-      version: run.guide.version,
-      stepId: to.step.id,
-      updatedAt: Date.now(),
-    });
-    startTracking(run);
-    emit({
-      type: "step",
-      guideId: run.guide.id,
-      stepId: to.step.id,
-      index: transition.to,
-      from: from?.step.id ?? null,
-      direction: transition.direction,
-    });
-  };
-
-  const transition = async (run: RunInternal, t: Transition) => {
-    const from = run.entries[t.from] ?? null;
-    const to = run.entries[t.to] as GuideEntry;
-    try {
-      if (from && !t.left) {
-        await runHook(from.beforeLeave, "beforeLeave", run, t, from);
-        await runLocalHooks("beforeLeave", run, t, from);
-      }
-      t.left = true;
-      await ensureRoute(run, t, to);
-      await runHook(to.beforeEnter, "beforeEnter", run, t, to);
-      const options = entryOptions(run, to);
-      if (!(await waitForEntry(to, options, t.signal))) {
-        await handleMissing(run, t, to);
-        return;
-      }
-      await runLocalHooks("beforeEnter", run, t, to);
-      await scrollTo(to.step, t.signal);
-      commit(run, t, from, to);
-      if (from) {
-        await runLocalHooks("afterLeave", run, t, from);
-        await runHook(from.afterLeave, "afterLeave", run, t, from);
-      }
-      await runHook(to.afterEnter, "afterEnter", run, t, to);
-      await runLocalHooks("afterEnter", run, t, to);
-    } catch (error) {
-      if (!t.signal.aborted) {
-        await handleError(run, t, error as StageError);
-      }
-    }
-  };
-
-  /** Moves past `t.to` in the transition's direction (skip). */
-  const skipFrom = async (
-    run: RunInternal,
-    t: Transition,
-    reason: "missing" | "error",
-    errorPhase: string
-  ) => {
-    const delta = t.direction === "backward" ? -1 : 1;
-    const next = t.to + delta;
-    if (next >= 0 && next < run.entries.length) {
-      if (run.current === t.to) {
-        request(run, next, delta > 0 ? "forward" : "backward");
-        return;
-      }
-      run.target = next;
-      refresh();
-      await transition(run, { ...t, to: next, attempt: 1, left: true });
-      return;
-    }
-    if (delta > 0) {
-      await endRun(run, "completed");
-    } else if (run.current >= 0) {
-      returnToCurrent(run);
-    } else {
-      await endRun(run, reason, errorPhase);
-    }
-  };
-
-  const handleMissing = async (
-    run: RunInternal,
-    t: Transition,
-    entry: GuideEntry
-  ) => {
-    const { onMissing, waitTimeout } = entryOptions(run, entry);
-    warn(
-      `Step "${entry.step.id}" of guide "${run.guide.id}" has no target${
-        expectsContent(entry.step.id) ? " or content" : ""
-      } after ${waitTimeout} ms.`
-    );
-    emit({
-      type: "missing",
-      guideId: run.guide.id,
-      stepId: entry.step.id,
-      action: onMissing,
-    });
-    if (onMissing === "end") {
-      await endRun(run, "missing", "missing");
-      return;
-    }
-    await skipFrom(run, t, "missing", "missing");
-  };
-
-  /** Active anchor lost (§10): back to the wait of the current step. */
-  const lose = (run: RunInternal) => {
-    setTransitioning(run);
-    reenter(run);
-  };
-
-  /**
-   * Waits for the current step again, under the run's current signal: a new
-   * request or `end()` still cancels it, but the hooks of the transition that
-   * committed this step (`afterLeave`, `afterEnter`) are not aborted by a
-   * target that flickers.
-   */
-  const reenter = async (run: RunInternal) => {
-    const { signal } = run.controller;
-    const entry = currentEntry(run) as GuideEntry;
-    const t: Transition = {
-      from: run.current,
-      to: run.current,
-      direction: "forward",
-      signal,
-      attempt: 1,
-      left: true,
-    };
-    try {
-      if (await waitForEntry(entry, entryOptions(run, entry), signal)) {
-        await scrollTo(entry.step, signal);
-        returnToCurrent(run);
-        return;
-      }
-    } catch {
-      return;
-    }
-    await handleMissing(run, t, entry);
-  };
-
-  const resolveAction = async (
-    run: RunInternal,
-    t: Transition,
-    failure: StageError
-  ): Promise<ErrorAction | { failed: unknown }> => {
-    try {
-      return await runBounded(
-        () =>
-          resolveOnError(
-            run.guide,
-            defaults
-          )({
-            error: failure.error,
-            phase: failure.phase,
-            guide: run.guide,
-            step: failure.entry.step,
-            entry: failure.entry,
-            direction: t.direction,
-            attempt: t.attempt,
-            manager,
-          }),
-        resolveGuideHookTimeout(run.guide, defaults),
-        t.signal
-      );
-    } catch (error) {
-      return { failed: error };
-    }
-  };
-
-  const effectiveAction = (
-    run: RunInternal,
-    t: Transition,
-    action: ErrorAction
-  ): ErrorAction => {
-    if (action === "retry") {
-      return t.attempt >= 2 ? "end" : "retry";
-    }
-    if (action === "stay") {
-      return run.current >= 0 && run.snapshot?.dismissible ? "stay" : "end";
-    }
-    return action === "skip" ? "skip" : "end";
-  };
-
-  const handleError = async (
-    run: RunInternal,
-    t: Transition,
-    failure: StageError
-  ) => {
-    const resolved = await resolveAction(run, t, failure);
-    if (t.signal.aborted) {
-      return;
-    }
-    if (typeof resolved === "object") {
-      emitError(run, failure, { action: "end" });
-      emitError(run, failure, { error: resolved.failed, action: "end" });
-      await endRun(run, "error", failure.phase);
-      return;
-    }
-    const action = effectiveAction(run, t, resolved);
-    emitError(run, failure, { action });
-    if (action === "retry") {
-      setTransitioning(run);
-      await transition(run, { ...t, attempt: t.attempt + 1, left: false });
-    } else if (action === "skip") {
-      setTransitioning(run);
-      await skipFrom(run, t, "error", failure.phase);
-    } else if (action === "stay") {
-      returnToCurrent(run);
-    } else {
-      await endRun(run, "error", failure.phase);
-    }
-  };
-
   // ---------------------------------------------------------------------------
   // End & cleanup (§8)
-
-  const cleanupHooks = async (run: RunInternal) => {
-    const entry = currentEntry(run);
-    if (!entry) {
-      return;
-    }
-    const t: Transition = {
-      from: run.current,
-      to: run.current,
-      direction: "forward",
-      signal: new AbortController().signal,
-      attempt: 1,
-      left: true,
-    };
-    const local = lifecycles.get(entry.step.id) ?? [];
-    const steps: [Hook | undefined, LifecyclePhase][] = [
-      ...local.map((hooks): [Hook | undefined, LifecyclePhase] => [
-        hooks.beforeLeave,
-        "beforeLeave",
-      ]),
-      [entry.beforeLeave, "beforeLeave"],
-      ...local.map((hooks): [Hook | undefined, LifecyclePhase] => [
-        hooks.afterLeave,
-        "afterLeave",
-      ]),
-      [entry.afterLeave, "afterLeave"],
-    ];
-    for (const [hook, phase] of steps) {
-      try {
-        await runHook(hook, phase, run, t, entry);
-      } catch (failure) {
-        emitError(run, failure as StageError, { phase: "cleanup" });
-      }
-    }
-  };
-
-  const currentRun = (): RunInternal | undefined =>
-    runs.find((run) => !run.ending);
 
   const release = (run: RunInternal, reason: EndReason) => {
     for (const fn of run.releases.reverse()) {
@@ -988,27 +191,45 @@ export const createGuideManager = (
     }
     run.ending = true;
     run.controller.abort();
-    setTransitioning(run);
+    transitions.setTransitioning(run);
     try {
-      await cleanupHooks(run);
-      if (!isSuperseded(run)) {
-        writeEndRecord(run, reason, errorPhase);
+      await hooks.cleanupHooks(run, (failure) =>
+        transitions.emitError(run, failure, { phase: "cleanup" })
+      );
+      if (!run.restarted) {
+        records.writeEnd(run, reason, errorPhase);
       }
     } finally {
       release(run, reason);
     }
   };
 
+  const transitions = createTransitions({
+    defaults,
+    driver,
+    emit,
+    endRun,
+    getManager: () => manager,
+    hooks,
+    isDismissible,
+    layout,
+    records,
+    refresh,
+    registry,
+    targets,
+  });
+
   // ---------------------------------------------------------------------------
   // Start (§3, §5)
 
-  const whenContext = (guide: Guide) => ({ guide, pathname, manager });
+  const whenContext = (guide: Guide) => ({
+    guide,
+    pathname: navigation.pathname,
+    manager,
+  });
 
   const isWhenOk = (guide: Guide) =>
     guide.when ? guide.when(whenContext(guide)) : true;
-
-  const runOf = (guideId: string) =>
-    runs.find((run) => run.guide.id === guideId && !run.ending);
 
   const resolveStart = (
     guide: Guide,
@@ -1016,7 +237,7 @@ export const createGuideManager = (
     from: StartOptions["from"]
   ): StartPoint | null => {
     if (from === undefined || from === "resume") {
-      const record = records[guide.id];
+      const record = records.all[guide.id];
       const index =
         record?.status === "in-progress"
           ? entries.findIndex((entry) => entry.step.id === record.stepId)
@@ -1044,13 +265,13 @@ export const createGuideManager = (
     if (destroyed) {
       return "the manager is destroyed";
     }
-    if (runOf(guide.id)) {
+    const existing = currentRun();
+    if (existing?.guide.id === guide.id) {
       return "the guide is already running";
     }
     if (!isWhenOk(guide)) {
       return "the guide is not eligible (`when`)";
     }
-    const existing = currentRun();
     if (existing && !replace) {
       return `the guide "${existing.guide.id}" is running (use \`replace\`)`;
     }
@@ -1092,10 +313,10 @@ export const createGuideManager = (
       });
     const begin = (point: StartPoint) => {
       announce(point.index, point.resumed);
-      request(run, point.index, point.direction);
+      transitions.request(run, point.index, point.direction);
     };
     const resumes = from === undefined || from === "resume";
-    if (hydrated || !resumes) {
+    if (records.hydrated || !resumes) {
       begin(start);
       return;
     }
@@ -1103,7 +324,7 @@ export const createGuideManager = (
     // waits for the hydration (the run is listed, without a step, meanwhile).
     const initial = run.controller;
     refresh();
-    whenHydrated.then(() => {
+    records.whenHydrated.then(() => {
       if (run.ending) {
         return;
       }
@@ -1138,19 +359,11 @@ export const createGuideManager = (
     if (check) {
       endRun(check, "replaced");
     }
-    const run: RunInternal = {
-      guide,
-      entries,
-      current: -1,
-      target: start.index,
-      phase: "transitioning",
-      controller: new AbortController(),
-      ending: false,
-      releases: [],
-      tracked: [],
-      untrack: null,
-      snapshot: null,
-    };
+    for (const leaving of runs) {
+      leaving.superseded = true;
+      leaving.restarted ||= leaving.guide.id === guide.id;
+    }
+    const run = createRun(guide, entries, start.index);
     runs = [...runs, run];
     if (defaults.keyboard && !unbindKeys) {
       unbindKeys = driver.listenKeys(onKey);
@@ -1161,10 +374,10 @@ export const createGuideManager = (
   };
 
   // ---------------------------------------------------------------------------
-  // Keyboard (§3)
+  // Controls
 
-  const next = (guideId: string): boolean => {
-    const run = runOf(guideId);
+  const next = (): boolean => {
+    const run = currentRun();
     if (!run) {
       return false;
     }
@@ -1172,13 +385,13 @@ export const createGuideManager = (
     if (base + 1 >= run.entries.length) {
       endRun(run, "completed");
     } else {
-      request(run, base + 1, "forward");
+      transitions.request(run, base + 1, "forward");
     }
     return true;
   };
 
-  const prev = (guideId: string): boolean => {
-    const run = runOf(guideId);
+  const prev = (): boolean => {
+    const run = currentRun();
     if (!run) {
       return false;
     }
@@ -1186,34 +399,60 @@ export const createGuideManager = (
     if (base <= 0) {
       return false;
     }
-    request(run, base - 1, "backward");
+    transitions.request(run, base - 1, "backward");
     return true;
   };
 
-  /**
-   * `end(id, "dismissed")` without a run (a welcome dialog's "Skip"): records
-   * the guide as dismissed, keeping the step of an in-progress record.
-   * Resolved guide > manager for `dismissible`.
-   */
-  const dismissWithoutRun = (guideId: string): boolean => {
+  const goTo = (stepId: string): boolean => {
+    const run = currentRun();
+    const index =
+      run?.entries.findIndex((entry) => entry.step.id === stepId) ?? -1;
+    if (!run || index < 0) {
+      return false;
+    }
+    transitions.request(run, index, "jump");
+    return true;
+  };
+
+  const end = (reason: "completed" | "dismissed" = "dismissed"): boolean => {
+    const run = currentRun();
+    if (!run) {
+      return false;
+    }
+    if (reason === "dismissed" && !isDismissible(run)) {
+      warn(`end("dismissed") refused: "${run.guide.id}" is not dismissible.`);
+      return false;
+    }
+    endRun(run, reason);
+    return true;
+  };
+
+  /** Without a run: keeps the step of an in-progress record. */
+  const dismiss = (guideId: string): boolean => {
     const guide = guides.get(guideId);
     if (!guide) {
       return false;
     }
-    if (!(guide.dismissible ?? defaults.dismissible)) {
-      warn(`end("${guideId}", "dismissed") refused: not dismissible.`);
+    if (currentRun()?.guide.id === guideId) {
+      return end("dismissed");
+    }
+    if (runs.some((run) => run.guide.id === guideId)) {
+      // Still ending (slow cleanup hooks): it writes its own record.
       return false;
     }
-    const previous = records[guideId];
+    if (!(guide.dismissible ?? defaults.dismissible)) {
+      warn(`dismiss("${guideId}") refused: not dismissible.`);
+      return false;
+    }
+    const previous = records.all[guideId];
     const stepId =
       previous?.status === "in-progress" ? previous.stepId : undefined;
-    writeRecord(
-      guide,
-      withStepId(
-        { status: "dismissed", version: guide.version, updatedAt: Date.now() },
-        stepId
-      )
-    );
+    records.write(guide, {
+      status: "dismissed",
+      version: guide.version,
+      updatedAt: Date.now(),
+      ...(stepId ? { stepId } : {}),
+    });
     emit({
       type: "end",
       guideId,
@@ -1223,130 +462,47 @@ export const createGuideManager = (
     return true;
   };
 
-  const end = (
-    guideId: string,
-    reason: "completed" | "dismissed" = "dismissed"
-  ): boolean => {
-    const run = runOf(guideId);
-    if (!run) {
-      // A run still ending (slow cleanup hooks) writes its own record: a
-      // late "Skip" or veil click must not overwrite it nor emit a 2nd `end`.
-      const ending = runs.some((other) => other.guide.id === guideId);
-      return reason === "dismissed" && !ending && dismissWithoutRun(guideId);
-    }
-    if (reason === "dismissed" && !run.snapshot?.dismissible) {
-      warn(`end("${guideId}", "dismissed") refused: not dismissible.`);
-      return false;
-    }
-    endRun(run, reason);
-    return true;
-  };
-
   function onKey(key: string): boolean {
-    const run = currentRun();
-    if (!run) {
-      return false;
-    }
-    const { id } = run.guide;
     if (key === "Escape") {
-      return end(id);
+      return end();
     }
     if (key === "ArrowRight") {
-      return next(id);
+      return next();
     }
-    return key === "ArrowLeft" && prev(id);
+    return key === "ArrowLeft" && prev();
   }
 
-  // ---------------------------------------------------------------------------
-  // Registries
-
-  const registerAnchor = (
-    stepId: string,
-    element: Element,
-    anchorOptions: AnchorOptions = {}
-  ) => {
-    const registered = anchors.get(stepId) ?? new Map<Element, AnchorOptions>();
-    anchors.set(stepId, registered);
-    registered.set(element, anchorOptions);
-    onRegistryChange(stepId);
-    return once(() => {
-      registered.delete(element);
-      if (registered.size === 0) {
-        anchors.delete(stepId);
-      }
-      onRegistryChange(stepId);
-    });
-  };
-
-  const registerContent = (stepId: string, entry: unknown) => {
-    const stack = contents.get(stepId) ?? [];
-    contents.set(stepId, stack);
-    const slot = { entry };
-    stack.push(slot);
-    onRegistryChange(stepId);
-    return once(() => {
-      stack.splice(stack.indexOf(slot), 1);
-      if (stack.length === 0) {
-        contents.delete(stepId);
-      }
-      onRegistryChange(stepId);
-    });
-  };
-
-  const registerLifecycle = (stepId: string, hooks: StepLifecycle) => {
-    const list = lifecycles.get(stepId) ?? [];
-    lifecycles.set(stepId, list);
-    list.push(hooks);
-    return once(() => {
-      list.splice(list.indexOf(hooks), 1);
-      if (list.length === 0) {
-        lifecycles.delete(stepId);
-      }
-    });
-  };
-
-  // ---------------------------------------------------------------------------
-  // Public API
-
-  const notifyPathname = (next: string) => {
-    pathname = next;
-    for (const notify of [...pathnameListeners]) {
-      notify();
+  const getPresentation = (): GuidePresentation | null => {
+    const run = currentRun();
+    const entry = run && currentEntry(run);
+    if (!entry) {
+      return null;
     }
+    const { side, align, sideOffset, spotlightPadding } = resolveEntryOptions(
+      entry,
+      run.guide,
+      defaults
+    );
+    return {
+      side,
+      align,
+      sideOffset,
+      spotlightPadding,
+      margin: defaults.viewportMargin,
+      placement: options.placement ?? defaultPlacement,
+    };
   };
 
-  const manager: GuideManager = {
+  const manager: InternalManager = {
     getState: () => state,
     subscribe: (listener) => {
       listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    getLayout: (guideId) => layouts.get(guideId) ?? null,
-    getPresentation: (guideId) => {
-      const run = runOf(guideId);
-      const entry = run && currentEntry(run);
-      if (!entry) {
-        return null;
-      }
-      const { side, align, sideOffset, spotlightPadding } = entryOptions(
-        run,
-        entry
-      );
-      return {
-        side,
-        align,
-        sideOffset,
-        spotlightPadding,
-        margin: defaults.viewportMargin,
-        placement: options.placement ?? defaultPlacement,
+      return () => {
+        listeners.delete(listener);
       };
     },
-    subscribeLayout: (guideId, listener) => {
-      const set = layoutListeners.get(guideId) ?? new Set<() => void>();
-      layoutListeners.set(guideId, set);
-      set.add(listener);
-      return () => set.delete(listener);
-    },
+    getLayout: layout.get,
+    subscribeLayout: layout.subscribe,
     start: (guideId, startOptions = {}) => {
       const guide = guides.get(guideId);
       if (!guide) {
@@ -1356,52 +512,43 @@ export const createGuideManager = (
     },
     next,
     prev,
-    goTo: (guideId, stepId) => {
-      const run = runOf(guideId);
-      const index =
-        run?.entries.findIndex((entry) => entry.step.id === stepId) ?? -1;
-      if (!run || index < 0) {
-        return false;
-      }
-      request(run, index, "jump");
-      return true;
-    },
+    goTo,
     end,
+    dismiss,
     resetRecord: (guideId) => {
       const guide = guides.get(guideId);
-      if (!guide) {
-        return;
-      }
-      writeRecord(guide, null);
-    },
-    setRouter: (next) => {
-      router = next;
-      if (next) {
-        notifyPathname(next.pathname);
+      if (guide) {
+        records.write(guide, null);
       }
     },
-    notifyPathname,
-    registerAnchor,
-    registerContent,
-    getContent: (stepId) => contents.get(stepId)?.at(-1)?.entry,
-    registerLifecycle,
+    setRouter: navigation.setRouter,
     destroy: () => {
       if (destroyed) {
         return;
       }
       destroyed = true;
-      for (const run of [...runs]) {
+      const run = currentRun();
+      if (run) {
         endRun(run, "destroyed");
       }
-      unsubscribeStorage();
+      disconnect();
+    },
+    [INTERNALS]: {
+      getContent: registry.contentOf,
+      getPresentation,
+      registerAnchor: registry.registerAnchor,
+      registerContent: registry.registerContent,
+      registerLifecycle: registry.registerLifecycle,
+      subscribeRegistry: registry.subscribe,
     },
   };
 
-  const unsubscribeStorage =
-    storage.subscribe?.(() => {
-      hydrate();
-    }) ?? noop;
-  hydrate();
-
+  const disconnect = records.connect();
   return manager;
 };
+
+/** Creates the guide manager: runs, transitions, records and events. */
+export const createGuideManager = (
+  options: GuideManagerOptions
+): GuideManager =>
+  createManager(options, hasDom() ? createDomDriver() : createHeadlessDriver());

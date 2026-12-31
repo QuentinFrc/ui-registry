@@ -19,4 +19,20 @@ export const dealerStep = createGuideStep({
 
 The preferred way to point a step at an element is the **anchor**: `useGuideAnchor(step)` returns a callback ref. It can be set on several elements (the mobile and desktop variants of a button, each row of a list); empty rects are ignored, so hidden variants do not count. `target` is the fallback for elements you do not render yourself: a selector, several selectors, or a function returning elements. An invalid selector resolves to "no target", never to an exception.
 
+A different content is a different step. Two steps can point at the same element, with one `useGuideAnchor` each and a ref that sets both:
+
+```tsx
+const { ref: createRef } = useGuideAnchor(createStep, { content: createHelp });
+const { ref: newsRef } = useGuideAnchor(newsStep, { content: newsHelp });
+
+const ref = (element: Element | null) => {
+  const cleanups = [createRef(element), newsRef(element)];
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup?.();
+    }
+  };
+};
+```
+
 `useGuideAnchor` also takes `enabled` (no anchor, no content, no lifecycle while `false`) and `lifecycle`, local hooks that only exist while the component is mounted (see below).

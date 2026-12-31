@@ -15,9 +15,9 @@ import {
   type Rect,
 } from "@ui-registries/guide";
 import {
+  type GuideContext,
   GuideRoot,
   useGuideAnchor,
-  type WithGuideContext,
 } from "@ui-registries/guide/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuideSpotlight } from "../../guide/registry/base-nova/guide/guide-spotlight";
@@ -117,7 +117,7 @@ const settle = async () => {
 const first = createGuideStep({ id: "first" });
 const second = createGuideStep({ id: "second" });
 
-const Content = ({ ctx }: WithGuideContext) => (
+const content = (ctx: GuideContext) => (
   <>
     <TourTitle ctx={ctx}>{`Title ${ctx.step.id}`}</TourTitle>
     <TourDescription ctx={ctx}>{`About ${ctx.step.id}`}</TourDescription>
@@ -125,7 +125,7 @@ const Content = ({ ctx }: WithGuideContext) => (
 );
 
 const Target = ({ step }: { step: GuideStep }) => {
-  const { ref } = useGuideAnchor(step, { content: Content });
+  const { ref } = useGuideAnchor(step, { content });
   return (
     <button data-rect={rectAttr(TARGET)} ref={ref} type="button">
       {`target ${step.id}`}

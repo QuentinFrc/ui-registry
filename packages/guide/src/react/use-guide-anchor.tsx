@@ -1,5 +1,4 @@
 import {
-  type ComponentType,
   type RefObject,
   useCallback,
   useEffect,
@@ -11,10 +10,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { warn } from "../dev.js";
+import { internalsOf } from "../internals.js";
 import type { GuideState, GuideStep, Hook, StepLifecycle } from "../types.js";
 import {
   type ActiveRun,
-  contentRegistry,
   createContentSlot,
   createGuideContext,
   useGuideRoot,
@@ -22,10 +21,9 @@ import {
 } from "./store.js";
 import type {
   GuideAnchor,
+  GuideContent,
   GuideContext,
-  GuideRender,
   UseGuideAnchorOptions,
-  WithGuideContext,
 } from "./types.js";
 
 const PHASES = [
@@ -37,39 +35,31 @@ const PHASES = [
 
 const noOutlet = (): null => null;
 
-interface PortalContentProps {
-  content: ComponentType<WithGuideContext> | undefined;
-  ctx: GuideContext;
-  mounted: RefObject<boolean>;
-  render: GuideRender | undefined;
-}
-
 /** Content rendered in the anchor's tree, portaled into the Frame outlet. */
 const PortalContent = ({
-  content: Content,
+  content,
   ctx,
   mounted,
-  render,
-}: PortalContentProps) => {
+}: {
+  content: GuideContent;
+  ctx: GuideContext;
+  mounted: RefObject<boolean>;
+}) => {
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, [mounted]);
-  if (Content) {
-    return <Content ctx={ctx} />;
-  }
-  return (render as GuideRender)(ctx);
+  return content(ctx);
 };
 
 /**
  * Anchors a step on elements of this component and gives it its content.
  *
  * - `ref`: callback ref with cleanup, can be set on several elements.
- * - `content` is rendered (`<Content ctx={ctx} />`); `render` is called
- *   (`render(ctx)`), its latest version reaching the Frame while the step is
- *   active.
+ * - `content` is called with the context; its latest version reaches the
+ *   Frame while the step is active.
  * - `portal: true`: the content is rendered here (local providers) and
  *   portaled into the Frame's outlet; `portal` is `null` off the active step.
  * - `lifecycle`: local hooks, `enabled: false`: nothing is registered.
@@ -79,22 +69,17 @@ export const useGuideAnchor = (
   options: UseGuideAnchorOptions = {}
 ): GuideAnchor => {
   const { manager, idPrefix } = useGuideRoot("useGuideAnchor");
-  const {
-    content,
-    render,
-    lifecycle,
-    portal = false,
-    enabled = true,
-  } = options;
+  const internals = internalsOf(manager);
+  const { content, lifecycle, portal = false, enabled = true } = options;
   const stepId = step.id;
-  const hasContent = content !== undefined || render !== undefined;
+  const hasContent = content !== undefined;
   const [slot] = useState(createContentSlot);
 
   const selectActive = useCallback(
     (state: GuideState) =>
-      (state.runs.find(
-        (run) => run.status === "active" && run.step?.id === stepId
-      ) as ActiveRun | undefined) ?? null,
+      state.run?.status === "active" && state.run.step?.id === stepId
+        ? (state.run as ActiveRun)
+        : null,
     [stepId]
   );
   const run = useGuideState(manager, selectActive);
@@ -102,22 +87,8 @@ export const useGuideAnchor = (
 
   // Latest content: always kept, the Frame is notified only while active.
   useLayoutEffect(() => {
-    if (
-      active &&
-      content !== undefined &&
-      slot.content !== undefined &&
-      content !== slot.content
-    ) {
-      warn(
-        `useGuideAnchor("${stepId}"): \`content\` changed identity while the step is active (remount). Define it outside of the component, or use \`render\`.`
-      );
-    }
-    const changed =
-      slot.content !== content ||
-      slot.render !== render ||
-      slot.portal !== portal;
+    const changed = slot.content !== content || slot.portal !== portal;
     slot.content = content;
-    slot.render = render;
     slot.portal = portal;
     if (active && changed) {
       slot.notify();
@@ -128,14 +99,8 @@ export const useGuideAnchor = (
     if (!(enabled && hasContent)) {
       return;
     }
-    const registry = contentRegistry(manager);
-    const unregister = manager.registerContent(stepId, slot);
-    registry.emit();
-    return () => {
-      unregister();
-      registry.emit();
-    };
-  }, [manager, stepId, enabled, hasContent, slot]);
+    return internals.registerContent(stepId, slot);
+  }, [internals, stepId, enabled, hasContent, slot]);
 
   // Local lifecycle: stable registration, latest hooks called.
   const latestLifecycle = useRef(lifecycle);
@@ -152,17 +117,17 @@ export const useGuideAnchor = (
       const hook: Hook = (ctx) => latestLifecycle.current?.[phase]?.(ctx);
       hooks[phase] = hook;
     }
-    return manager.registerLifecycle(stepId, hooks);
-  }, [manager, stepId, enabled, phases]);
+    return internals.registerLifecycle(stepId, hooks);
+  }, [internals, stepId, enabled, phases]);
 
   const ref = useCallback(
     (element: Element | null) => {
       if (!(element && enabled)) {
         return;
       }
-      return manager.registerAnchor(stepId, element, { content: hasContent });
+      return internals.registerAnchor(stepId, element, { content: hasContent });
     },
-    [manager, stepId, enabled, hasContent]
+    [internals, stepId, enabled, hasContent]
   );
 
   // Portal mode.
@@ -173,14 +138,9 @@ export const useGuideAnchor = (
   );
   const mounted = useRef(false);
   const portalNode =
-    portal && enabled && hasContent && ctx && outlet
+    portal && enabled && content && ctx && outlet
       ? createPortal(
-          <PortalContent
-            content={content}
-            ctx={ctx}
-            mounted={mounted}
-            render={render}
-          />,
+          <PortalContent content={content} ctx={ctx} mounted={mounted} />,
           outlet
         )
       : null;

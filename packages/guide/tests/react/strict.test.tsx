@@ -29,7 +29,10 @@ const Hint = ({ ctx }: WithGuideContext) => (
 );
 
 const Target = ({ step, portal }: { step: typeof a; portal: boolean }) => {
-  const anchor = useGuideAnchor(step, { content: Hint, portal });
+  const anchor = useGuideAnchor(step, {
+    content: (ctx) => <Hint ctx={ctx} />,
+    portal,
+  });
   return (
     <>
       <button data-rect={rectAttr(RECT)} ref={anchor.ref} type="button">
@@ -73,7 +76,7 @@ describe("StrictMode", () => {
     expect(frame.style.visibility).toBe("");
     expect(document.activeElement).toBe(frame);
     act(() => {
-      manager.next("tour");
+      manager.next();
     });
     await settle();
     expect(runOf(manager, "tour")?.step?.id).toBe("b");

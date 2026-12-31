@@ -2,13 +2,15 @@ import { act, cleanup } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { defineGuide } from "../../src/guide.js";
-import {
-  type CreateGuideManagerOptions,
-  createGuideManager,
-} from "../../src/manager.js";
+import { createGuideManager } from "../../src/manager.js";
 import { GuideRoot } from "../../src/react/index.js";
 import { memoryAdapter } from "../../src/storage.js";
-import type { GuideEvent, GuideManager, Rect } from "../../src/types.js";
+import type {
+  GuideEvent,
+  GuideManager,
+  GuideManagerOptions,
+  Rect,
+} from "../../src/types.js";
 import { installFrames, installObservers, setViewport } from "../dom-fakes.js";
 import { flush } from "../helpers.js";
 
@@ -80,10 +82,7 @@ export const settle = async (rounds = 6): Promise<void> => {
   });
 };
 
-export const createManager = async (
-  options: Omit<CreateGuideManagerOptions, "storage"> &
-    Partial<Pick<CreateGuideManagerOptions, "storage">>
-) => {
+export const createManager = async (options: GuideManagerOptions) => {
   const events: GuideEvent[] = [];
   const manager = createGuideManager({
     storage: memoryAdapter(),
@@ -106,8 +105,10 @@ export const wrapper =
     <GuideRoot manager={manager}>{children}</GuideRoot>
   );
 
-export const runOf = (manager: GuideManager, guideId: string) =>
-  manager.getState().runs.find((run) => run.guide.id === guideId) ?? null;
+export const runOf = (manager: GuideManager, guideId: string) => {
+  const { run } = manager.getState();
+  return run?.guide.id === guideId ? run : null;
+};
 
 export const warned = (fragment: string): boolean =>
   vi

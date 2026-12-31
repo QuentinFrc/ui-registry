@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { GuideRoot, useGuide, useGuideRun } from "../../src/react/index.js";
+import { GuideRoot, useGuide } from "../../src/react/index.js";
 import { createGuideStep } from "../../src/step.js";
 import type { GuideRouter, GuideState } from "../../src/types.js";
 import {
@@ -55,7 +55,7 @@ describe("GuideRoot", () => {
     });
 
     // A new adapter object on each render: the latest one navigates, the
-    // router is not pushed again.
+    // router is pushed again only on a new pathname.
     rerender(
       <GuideRoot
         manager={manager}
@@ -66,14 +66,12 @@ describe("GuideRoot", () => {
     );
     expect(setRouter).toHaveBeenCalledTimes(1);
     act(() => {
-      manager.next("tour");
+      manager.next();
     });
     await settle();
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledWith("/b");
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    const proxy = setRouter.mock.calls[0]?.[0] as GuideRouter;
-    expect(proxy.pathname).toBe("/a");
 
     rerender(
       <GuideRoot
@@ -88,7 +86,8 @@ describe("GuideRoot", () => {
       status: "active",
       step: { id: "b" },
     });
-    expect(proxy.pathname).toBe("/b");
+    expect(setRouter).toHaveBeenCalledTimes(2);
+    expect(setRouter.mock.lastCall?.[0]?.pathname).toBe("/b");
 
     unmount();
     expect(setRouter).toHaveBeenLastCalledWith(null);
@@ -97,7 +96,6 @@ describe("GuideRoot", () => {
   it("does not touch the router without one, and removes it when it goes", async () => {
     const { manager } = await createManager({ guides: [] });
     const setRouter = vi.spyOn(manager, "setRouter");
-    const notifyPathname = vi.spyOn(manager, "notifyPathname");
     const { rerender, unmount } = render(<GuideRoot manager={manager} />);
     expect(setRouter).not.toHaveBeenCalled();
     rerender(
@@ -107,7 +105,7 @@ describe("GuideRoot", () => {
       />
     );
     expect(setRouter).toHaveBeenCalledTimes(1);
-    expect(notifyPathname).toHaveBeenLastCalledWith("/x");
+    expect(setRouter.mock.lastCall?.[0]?.pathname).toBe("/x");
     rerender(<GuideRoot manager={manager} router={null} />);
     expect(setRouter).toHaveBeenLastCalledWith(null);
     unmount();
@@ -139,34 +137,37 @@ describe("useGuide", () => {
     });
     expect(started).toBe(true);
     await settle();
-    expect(result.current.state.runs[0]).toMatchObject({ status: "active" });
+    expect(result.current.state.run).toMatchObject({ status: "active" });
 
     const spies = {
       next: vi.spyOn(manager, "next"),
       prev: vi.spyOn(manager, "prev"),
       goTo: vi.spyOn(manager, "goTo"),
       end: vi.spyOn(manager, "end"),
+      dismiss: vi.spyOn(manager, "dismiss"),
       resetRecord: vi.spyOn(manager, "resetRecord"),
     };
     act(() => {
-      result.current.prev("tour");
-      result.current.goTo("tour", "a");
-      result.current.next("tour");
+      result.current.prev();
+      result.current.goTo("a");
+      result.current.next();
     });
     await settle();
     act(() => {
-      result.current.end("tour", "completed");
+      result.current.end("completed");
     });
     await settle();
     act(() => {
+      result.current.dismiss("tour");
       result.current.resetRecord("tour");
     });
-    expect(spies.prev).toHaveBeenCalledWith("tour");
-    expect(spies.goTo).toHaveBeenCalledWith("tour", "a");
-    expect(spies.next).toHaveBeenCalledWith("tour");
-    expect(spies.end).toHaveBeenCalledWith("tour", "completed");
+    expect(spies.prev).toHaveBeenCalledTimes(1);
+    expect(spies.goTo).toHaveBeenCalledWith("a");
+    expect(spies.next).toHaveBeenCalledTimes(1);
+    expect(spies.end).toHaveBeenCalledWith("completed");
+    expect(spies.dismiss).toHaveBeenCalledWith("tour");
     expect(spies.resetRecord).toHaveBeenCalledWith("tour");
-    expect(result.current.state.runs).toEqual([]);
+    expect(result.current.state.run).toBeNull();
   });
 
   it("selects a slice and re-renders only when it changes", async () => {
@@ -177,18 +178,18 @@ describe("useGuide", () => {
     const { result } = renderHook(
       () => {
         renders += 1;
-        return useGuide((state: GuideState) => state.runs.length);
+        return useGuide((state: GuideState) => state.run?.guide.id);
       },
       { wrapper: wrapper(manager) }
     );
-    expect(result.current.state).toBe(0);
+    expect(result.current.state).toBeUndefined();
     const before = renders;
     act(() => {
       manager.start("tour");
     });
     await settle();
-    expect(result.current.state).toBe(1);
-    // transitioning → active re-builds the state, not the selected count.
+    expect(result.current.state).toBe("tour");
+    // transitioning → active re-builds the state, not the selected id.
     expect(renders).toBe(before + 1);
   });
 
@@ -205,12 +206,12 @@ describe("useGuide", () => {
   });
 });
 
-describe("useGuideRun", () => {
-  it("returns the run of a guide, or null", async () => {
+describe("useGuide on the run", () => {
+  it("follows the current run, or null", async () => {
     mountTarget("a");
     const a = createGuideStep({ id: "a", target: "#a" });
     const { manager } = await createManager({ guides: [tour([a])] });
-    const { result } = renderHook(() => useGuideRun("tour"), {
+    const { result } = renderHook(() => useGuide((state) => state.run).state, {
       wrapper: wrapper(manager),
     });
     expect(result.current).toBeNull();
@@ -226,7 +227,7 @@ describe("useGuideRun", () => {
       total: 1,
     });
     act(() => {
-      manager.end("tour");
+      manager.end();
     });
     await settle();
     expect(result.current).toBeNull();

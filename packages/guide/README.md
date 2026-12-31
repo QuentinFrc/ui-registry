@@ -46,13 +46,13 @@ export const guides = createGuideManager({
 
 guides.setRouter({ pathname: location.pathname, navigate: (path) => router.push(path) });
 guides.start("onboarding"); // resumes an in-progress record by default
-guides.next("onboarding");
-guides.end("onboarding", "completed");
+guides.next();
+guides.end("completed");
 ```
 
 In a browser, the manager resolves targets in the DOM (registered anchors first, then the step's `target`), waits for them (`MutationObserver`), scrolls them into view (`scroll: { behavior, block, lock }`, `"auto"` respects `prefers-reduced-motion`) and tracks them while active (`ResizeObserver`, scroll, resize, `visualViewport`). Without `window`, nothing resolves and no run becomes active.
 
-The manager exposes a slow state (`getState` / `subscribe`: runs and records) and a fast layout channel (`getLayout` / `subscribeLayout`). In e2e tests or the console, exposing it is enough: `window.__guides = guides`.
+The manager exposes a slow state (`getState` / `subscribe`: the current run and the records) and a fast layout channel (`getLayout` / `subscribeLayout`). In e2e tests or the console, exposing it is enough: `window.__guides = guides`.
 
 One guide runs at a time: starting another one is refused, unless `start(id, { replace: true })` ends the current run first. Only `start()` starts a guide.
 
@@ -63,7 +63,7 @@ The layout channel gives the targets' rects, the placement view (`collisionConta
 ```ts
 import { defaultPlacement, spotlightPath } from "@ui-registries/guide";
 
-const layout = guides.getLayout("onboarding");
+const layout = guides.getLayout();
 if (layout) {
   // Veil with one hole per target (padded, merged when overlapping).
   veil.style.clipPath = spotlightPath(layout.rects, 8, layout.viewport);
@@ -99,10 +99,9 @@ import {
   GuideRoot,
   useGuideAnchor,
   useGuideSpotlight,
-  type WithGuideContext,
 } from "@ui-registries/guide/react";
 
-// Root: provides the manager, pushes the router and its pathname into it.
+// Root: provides the manager and gives it the router, on each new pathname.
 <GuideRoot manager={guides} router={{ pathname, navigate: (path) => router.push(path) }}>
   {children}
   <Veil />
@@ -110,18 +109,17 @@ import {
 </GuideRoot>;
 
 // Anchor: the component that owns the target also owns the step's content.
-const CreateGroupContent = ({ ctx }: WithGuideContext) => (
-  <p id={ctx.ids.title}>Create your first group</p>
-);
-
+// `content` is called with the context and sees the closure (props, state).
 function CreateGroupButton() {
-  const { ref } = useGuideAnchor(createGroup, { content: CreateGroupContent });
-  // Or, to see props/closure: { render: (ctx) => <CreateGroupContent ctx={ctx} /> }
-  // Or, to inherit local providers: { portal: true, content } and render `{portal}`.
+  const { ref } = useGuideAnchor(createGroup, {
+    content: (ctx) => <p id={ctx.ids.title}>Create your first group</p>,
+    // Hooks go in a component: (ctx) => <CreateGroupHelp ctx={ctx} />
+    // To inherit local providers: `portal: true`, and render `{portal}`.
+  });
   return <Button ref={ref}>New group</Button>;
 }
 
-// Frame: one per active run; position, aria and data attributes in floatingProps.
+// Frame of the current run; position, aria and data attributes in floatingProps.
 function TourFrame() {
   return (
     <GuideFrame>
@@ -145,7 +143,7 @@ function Veil() {
 }
 ```
 
-`useGuide(selector?)` returns the state (or the selected slice) with `start`, `next`, `prev`, `goTo`, `end` and `resetRecord`; `useGuideRun(guideId)` returns a run or `null`. `useGuideAnchor` also takes `lifecycle` (local hooks) and `enabled`.
+`useGuide(selector?)` returns the state (or the selected slice) with `start`, `next`, `prev`, `goTo`, `end`, `dismiss` and `resetRecord`; `useGuide((state) => state.run)` follows the current run. `next`, `prev`, `goTo` and `end` act on that run: they take no guide id. `useGuideAnchor` also takes `lifecycle` (local hooks) and `enabled`.
 
 `GuideRoot` pushes the router and its pathname in a layout effect, which runs after the layout effects of its children: start guides from events or `useEffect`, not from a child's `useLayoutEffect` on its first commit (a route would find no router yet).
 
@@ -181,6 +179,6 @@ pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/next-router-adapter.j
 </GuideRoot>
 ```
 
-Without a run, `end(guideId, "dismissed")` records the guide as dismissed (keeping the step of an in-progress record): that is the welcome dialog's Skip.
+`dismiss(guideId)` records a guide as dismissed without starting it (keeping the step of an in-progress record): that is the welcome dialog's Skip.
 
 See [ui-registry.com/packages/guide](https://ui-registry.com/packages/guide) for the case study.

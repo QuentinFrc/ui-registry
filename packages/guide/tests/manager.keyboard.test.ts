@@ -21,7 +21,7 @@ describe("manager keyboard", () => {
     expect(fake.keysBound).toBe(false);
     manager.start("tour");
     expect(fake.keysBound).toBe(true);
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(fake.keysBound).toBe(false);
     expect(fake.press("Escape")).toBe(false);
@@ -58,7 +58,7 @@ describe("manager keyboard", () => {
     });
     manager.start("tour");
     await flush();
-    manager.end("tour", "completed");
+    manager.end("completed");
     await flush();
     expect(fake.keysBound).toBe(true);
     expect(fake.press("Escape")).toBe(false);

@@ -84,13 +84,13 @@ describe("useGuideSpotlight", () => {
     expect(result.current.rects).toEqual([moved]);
 
     act(() => {
-      manager.next("tour");
+      manager.next();
     });
     await settle();
     expect(result.current.clipPath).toBe(spotlightPath([RECT], 8, VIEWPORT));
 
     act(() => {
-      manager.end("tour");
+      manager.end();
     });
     await settle();
     expect(result.current.active).toBe(false);
@@ -124,15 +124,12 @@ describe("useGuideSpotlight", () => {
     });
     await settle();
     act(() => {
-      manager.end("tour", "completed");
+      manager.end("completed");
       manager.start("next");
     });
     await settle();
-    // "tour" is still listed (its cleanup is pending), before "next".
-    expect(manager.getState().runs.map((run) => run.guide.id)).toEqual([
-      "tour",
-      "next",
-    ]);
+    // The cleanup of "tour" is pending: the state is already on "next".
+    expect(manager.getState().run?.guide.id).toBe("next");
     expect(result.current).toMatchObject({
       active: true,
       clipPath: spotlightPath([RECT], 8, VIEWPORT),

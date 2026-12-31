@@ -13,7 +13,7 @@ Le package décrit la mécanique ; les usages (frame de tour, spotlight, dialogu
 |---|---|
 | **Step** | Un point ancré : une cible dans l'UI + des défauts de placement. Donnée vanilla, partageable entre guides. |
 | **Guide** | Une orchestration de steps : ordre, pages, lifecycle, persistance. (Ce qu'on appelait « tour ».) |
-| **Run** | Un guide en cours d'exécution : son step courant, son index, son statut. Au plus un run par guide. |
+| **Run** | Un guide en cours d'exécution : son step courant, son index, son statut. Au plus un à la fois. |
 | **Record** | L'état persistant d'un guide pour l'utilisateur (en cours, terminé, fermé). |
 | **Frame** | Le conteneur flottant global d'un run (position, chrome : compteur, navigation). Rendu par l'app. |
 | **Content** | Le contenu d'un step, fourni par le composant qui porte l'ancre, injecté dans la Frame. |
@@ -23,7 +23,7 @@ Le package décrit la mécanique ; les usages (frame de tour, spotlight, dialogu
 | Entrée | Contenu | Dépendances |
 |---|---|---|
 | `@ui-registries/guide` | `createGuideStep`, `defineGuide`, `onPage`, `createGuideManager`, `localStorageAdapter`, `memoryAdapter`, `defaultPlacement`, `spotlightPath`, types | aucune |
-| `@ui-registries/guide/react` | `GuideRoot`, `useGuide`, `useGuideRun`, `useGuideAnchor`, `GuideFrame`, `useGuideSpotlight`, types `GuideContext`, `WithGuideContext`, `FrameContext` | `react` (peer, optionnel pour l'entrée vanilla) |
+| `@ui-registries/guide/react` | `GuideRoot`, `useGuide`, `useGuideAnchor`, `GuideFrame`, `useGuideSpotlight`, types `GuideContext`, `WithGuideContext`, `FrameContext` | `react` (peer, optionnel pour l'entrée vanilla) |
 
 Registry `guide` (base-nova, fichiers possédés par l'app une fois installés) :
 
@@ -145,17 +145,19 @@ export const guides = createGuideManager({
 
 | Méthode | Rôle |
 |---|---|
-| `getState()` / `subscribe(fn)` | état « lent » : runs, records (§6) |
-| `getLayout(guideId)` / `subscribeLayout(guideId, fn)` | état « rapide » : rects des cibles du run. Canal séparé. |
+| `getState()` / `subscribe(fn)` | état « lent » : run courant, records (§6) |
+| `getLayout()` / `subscribeLayout(fn)` | état « rapide » : rects des cibles du run. Canal séparé. |
 | `start(guideId, { from?, replace? })` → `boolean` | `from` : `"resume"` (défaut si record `in-progress`), `"start"`, ou un `stepId` |
-| `next(guideId)` / `prev(guideId)` / `goTo(guideId, stepId)` | navigation dans un run |
-| `end(guideId, reason = "dismissed")` | `"completed"` \| `"dismissed"` ; refusé si non `dismissible` et `reason === "dismissed"` |
+| `next()` / `prev()` / `goTo(stepId)` | navigation dans le run courant ; `false` sans run |
+| `end(reason = "dismissed")` | termine le run courant : `"completed"` \| `"dismissed"` ; refusé si non `dismissible` et `reason === "dismissed"` |
+| `dismiss(guideId)` | enregistre le guide comme fermé, sans le démarrer (termine son run s'il est en cours) ; refusé si non `dismissible` |
 | `resetRecord(guideId)` | oublie le record |
-| `setRouter(router)` / `notifyPathname(pathname)` | branché par `GuideRoot` ; à la main en vanilla |
-| `registerAnchor(stepId, element)` → cleanup | bas niveau (utilisé par `/react`) |
-| `registerContent(stepId, entry)` → cleanup | bas niveau (utilisé par `/react`) |
-| `registerLifecycle(stepId, hooks)` → cleanup | lifecycle local (utilisé par `/react`) |
-| `destroy()` | termine les runs (nettoyage §8), retire listeners et observers |
+| `setRouter(router)` | branché par `GuideRoot` ; en vanilla, à rappeler à chaque nouveau pathname |
+| `destroy()` | termine le run (nettoyage §8), retire listeners et observers |
+
+Ce dont seul `/react` a besoin (ancres, contenus, lifecycle local, options de placement résolues) est
+porté par le manager sous un symbole, hors de son type public. Le driver DOM n'est pas une option :
+seuls les tests internes en injectent un.
 
 En vanilla (e2e, console), exposer le manager suffit : `window.__guides = guides`.
 
@@ -163,7 +165,7 @@ En vanilla (e2e, console), exposer le manager suffit : `window.__guides = guides
 
 ```ts
 type GuideState = {
-  runs: GuideRun[];                                 // ordre de démarrage
+  run: GuideRun | null;                             // le run courant (ou celui qui finit son nettoyage)
   records: Record<string, GuideRecord | null>;
   hydrated: boolean;                                // records lus depuis le storage
 };
@@ -347,48 +349,46 @@ type GuideEvent =
 
 | Export | Signature |
 |---|---|
-| `GuideRoot` | `{ manager, router?, children }` — pousse `router` et `pathname` dans le manager |
-| `useGuide(selector?)` | `{ state, start, next, prev, goTo, end, resetRecord }` via `useSyncExternalStore` |
-| `useGuideRun(guideId)` | le run d'un guide ou `null` |
+| `GuideRoot` | `{ manager, router?, children }` — donne le router au manager, à chaque nouveau pathname |
+| `useGuide(selector?)` | `{ state, start, next, prev, goTo, end, dismiss, resetRecord }` via `useSyncExternalStore` |
 | `useGuideAnchor(step, options?)` | `{ ref, portal }` |
-| `GuideFrame` | headless ; rend `children(frame)` pour chaque run sélectionné |
+| `GuideFrame` | headless ; rend `children(frame)` pour le run actif |
 | `useGuideSpotlight()` | `{ active, clipPath, rects }` du run |
 
 ### `useGuideAnchor`
 
 ```tsx
-// 95 % des cas : composant, rendu par la lib, reçoit `ctx`
-const { ref } = useGuideAnchor(createGroupStep, { content: CreateGroupContent });
-
-// props en plus : fonction de rendu, appelée par la lib
+// `content` : fonction du contexte, appelée par la lib, voit la closure
 const { ref } = useGuideAnchor(createGroupStep, {
-  render: (ctx) => <CreateGroupContent ctx={ctx} count={count} />,
+  content: (ctx) => <CreateGroupContent ctx={ctx} count={count} />,
 });
 
 // besoin d'un provider de l'arbre du composant : rendu local + portal dans la Frame
-const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHelp });
+const { ref, portal } = useGuideAnchor(formStep, {
+  portal: true,
+  content: (ctx) => <FormHelp ctx={ctx} />,
+});
 return (<><Field ref={ref} />{portal}</>);
 ```
 
 ```ts
-type UseGuideAnchorOptions =
-  ( { content: ComponentType<WithGuideContext>; render?: never }
-  | { render: (ctx: GuideContext) => ReactNode; content?: never } )
-  & {
-    portal?: boolean;          // défaut false
-    lifecycle?: StepLifecycle; // hooks locaux (§7 étapes 2, 6, 9)
-    enabled?: boolean;         // défaut true ; false = ni ancre, ni contenu, ni lifecycle
-  };
+interface UseGuideAnchorOptions {
+  content?: (ctx: GuideContext) => ReactNode;
+  portal?: boolean;          // défaut false
+  lifecycle?: StepLifecycle; // hooks locaux (§7 étapes 2, 6, 9)
+  enabled?: boolean;         // défaut true ; false = ni ancre, ni contenu, ni lifecycle
+}
 ```
 
-- `ref` : ref callback avec cleanup (React 19), posable sur plusieurs éléments.
-- `content` est **rendu** (`<Content ctx={ctx} />`) : hooks et state propres, identité stable attendue.
-- `render` est **appelé** (`render(ctx)`) : voit la closure, pas de remount, pas de hook directement dedans.
-  En mode frame, la dernière version est conservée et la Frame notifiée quand le composant re-rend
-  (uniquement quand le step est actif).
+- `ref` : ref callback avec cleanup (React 19), posable sur plusieurs éléments. Plusieurs steps peuvent
+  viser le même élément : un `useGuideAnchor` par step, et une ref qui appelle les deux. Cette ref peut
+  changer à chaque rendu : la perte d'une ancre n'est constatée qu'une fois le commit de React terminé.
+- `content` est **appelé** (`content(ctx)`) : voit la closure, pas de remount. Les hooks vont dans un
+  composant qu'il retourne. La dernière version est conservée et la Frame notifiée quand le composant
+  re-rend (uniquement quand le step est actif).
 - `portal: true` : le contenu est rendu dans l'arbre du composant puis portalé dans l'outlet de la Frame ;
   `portal` vaut `null` hors step actif. Il sert uniquement à hériter de providers locaux.
-- Sans `content` ni `render` : l'ancre seule est enregistrée (la Frame reçoit un outlet vide ; warning dev
+- Sans `content` : l'ancre seule est enregistrée (la Frame reçoit un outlet vide ; warning dev
   si le step devient actif sans contenu).
 
 ### Types de contenu
@@ -404,6 +404,8 @@ type GuideContext = {
 
 type WithGuideContext<P = {}> = P & { ctx: GuideContext };
 ```
+
+`next`, `prev` et `end` du contexte n'agissent que si ce guide est encore le run courant.
 
 ### `GuideFrame`
 
@@ -435,17 +437,15 @@ type FrameContext = GuideContext & {
 };
 ```
 
-- `select` : défaut « tous les runs actifs » ; une Frame par run sélectionné.
 - Focus : la Frame prend le focus à chaque step actif ; restauré à la fin du run.
 
 ### Avertissements (dev uniquement)
 
-- `content` qui change d'identité pendant que le step est actif → « utilise `render` ».
 - `portal: true` dont le nœud n'est jamais monté alors que le step est actif.
 - Deux steps distincts avec le même `id`.
 - Step actif sans ancre ni contenu à l'expiration de `waitTimeout`.
 - `route` déclarée sans router configuré.
-- `end("dismissed")` refusé car non `dismissible`.
+- `end("dismissed")` ou `dismiss()` refusé car non `dismissible`.
 - `start()` refusé (un run déjà actif, guide déjà en cours, non éligible).
 
 ## 14. Registry
@@ -456,7 +456,7 @@ type FrameContext = GuideContext & {
 - **`guide-spotlight`** : `useGuideSpotlight()` ; clic → `end("dismissed")` si `dismissible` (prop
   `closeOnClick`, défaut true).
 - **`welcome-dialog`** : `AlertDialog` shadcn ; ouvert quand `hydrated` et record absent (ou
-  `in-progress` → variante « Reprendre ») ; `start` / `end("dismissed")`.
+  `in-progress` → variante « Reprendre ») ; `start` / `dismiss(guideId)`.
 - **`next-router-adapter`** :
 
   ```ts
@@ -494,15 +494,14 @@ Vanilla :
 | `placement` | côtés, alignements, repli, obstacles, clamp, container, côté effectif |
 | `spotlight` | evenodd, fusion en chaîne, clamp, aucun rect |
 
-React : `GuideRoot` (router, pathname), `useGuide` (sélecteur), `useGuideRun`, `useGuideAnchor`
-(content / render / portal, ref multiple, enabled, lifecycle local), exclusivité content/render
-(tests de types), `GuideFrame` (select, outlet, placed, focus), `useGuideSpotlight`, avertissements.
+React : `GuideRoot` (router, pathname), `useGuide` (sélecteur), `useGuideAnchor`
+(content / portal, ref multiple, enabled, lifecycle local), tests de types, `GuideFrame` (outlet, placed, focus), `useGuideSpotlight`, avertissements.
 
 ## 16. Lots de livraison
 
 | Lot | Contenu | Livrable |
 |---|---|---|
-| **1 — Core** | step, guide, `onPage`, options, manager (état multi-run, modes, transitions, lifecycle, route, missing, dismissible, erreurs, records, storage, événements, clavier) — sans DOM réel | package vanilla testé à 100 % |
+| **1 — Core** | step, guide, `onPage`, options, manager (état, transitions, lifecycle, route, missing, dismissible, erreurs, records, storage, événements, clavier) — sans DOM réel | package vanilla testé à 100 % |
 | **2 — DOM** | résolution et attente des cibles, suivi, scroll, lock, `defaultPlacement`, `spotlightPath` | vanilla complet |
 | **3 — React** | `/react` complet | bindings testés |
 | **4 — Tour** | registry `tour-frame`, `guide-spotlight`, `welcome-dialog`, `next-router-adapter` ; page de docs ; catalogue ; changeset | **première publication** |

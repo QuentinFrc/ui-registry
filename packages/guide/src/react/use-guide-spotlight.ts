@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { internalsOf } from "../internals.js";
 import { spotlightPath } from "../spotlight.js";
 import type { GuideRun, GuideState, Rect } from "../types.js";
 import { useGuideLayout, useGuideRoot, useGuideState } from "./store.js";
@@ -6,12 +7,7 @@ import type { GuideSpotlight } from "./types.js";
 
 const NO_RECTS: Rect[] = [];
 
-/**
- * The latest run: a run still ending (slow cleanup hooks) stays listed before
- * the one that replaced it, which is the one the veil follows.
- */
-const selectLatestRun = (state: GuideState): GuideRun | null =>
-  state.runs.at(-1) ?? null;
+const selectRun = (state: GuideState): GuideRun | null => state.run;
 
 /**
  * Veil of the run: `active` while it exists (transitions included),
@@ -20,13 +16,9 @@ const selectLatestRun = (state: GuideState): GuideRun | null =>
  */
 export const useGuideSpotlight = (): GuideSpotlight => {
   const { manager } = useGuideRoot("useGuideSpotlight");
-  const run = useGuideState(manager, selectLatestRun);
-  const guideId = run?.guide.id ?? null;
-  const layout = useGuideLayout(manager, guideId);
-  const padding =
-    guideId === null
-      ? undefined
-      : manager.getPresentation(guideId)?.spotlightPadding;
+  const run = useGuideState(manager, selectRun);
+  const layout = useGuideLayout(manager);
+  const padding = internalsOf(manager).getPresentation()?.spotlightPadding;
   return useMemo(
     () => ({
       active: run !== null,

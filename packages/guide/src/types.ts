@@ -195,8 +195,8 @@ export interface GuideState {
   /** Records have been read from the storage. */
   hydrated: boolean;
   records: Record<string, GuideRecord | null>;
-  /** Start order. */
-  runs: GuideRun[];
+  /** The guide being run, or `null`. */
+  run: GuideRun | null;
 }
 
 export interface GuideLayout {
@@ -206,20 +206,6 @@ export interface GuideLayout {
   view: Rect;
   /** Size of the viewport (spotlight clamp). */
   viewport: Size;
-}
-
-/**
- * Placement options of a run's current step, resolved entry > step > manager
- * (used by `/react` to place a Frame and draw the spotlight).
- */
-export interface GuidePresentation {
-  align: Align;
-  /** The manager's `viewportMargin`. */
-  margin: number;
-  placement: PlacementStrategy;
-  side: Side;
-  sideOffset: number;
-  spotlightPadding: number;
 }
 
 export type EndReason =
@@ -293,11 +279,6 @@ export interface StartOptions {
   replace?: boolean;
 }
 
-export interface AnchorOptions {
-  /** The anchor's step renders a content: the wait also requires `registerContent`. */
-  content?: boolean;
-}
-
 export interface GuideManagerOptions {
   /** Default: the viewport. */
   collisionContainer?: () => Element | null;
@@ -328,33 +309,32 @@ export interface GuideManagerOptions {
 }
 
 export interface GuideManager {
+  /** Ends the current run and stops listening to the storage. */
   destroy(): void;
   /**
-   * Ends the run (`"dismissed"` by default, refused when not dismissible).
-   * Without a run, `"dismissed"` records the guide as dismissed (a welcome
-   * dialog's "Skip").
+   * Records a guide as dismissed without running it (a welcome dialog's
+   * "Skip"). Ends its run when it is the current one.
    */
-  end(guideId: string, reason?: "completed" | "dismissed"): boolean;
-  /** Latest content registered for a step (used by `/react`). */
-  getContent(stepId: string): unknown;
-  getLayout(guideId: string): GuideLayout | null;
-  /** Placement options of a run's current step; `null` without one. */
-  getPresentation(guideId: string): GuidePresentation | null;
+  dismiss(guideId: string): boolean;
+  /**
+   * Ends the current run, `"dismissed"` by default (refused when it is not
+   * dismissible).
+   */
+  end(reason?: "completed" | "dismissed"): boolean;
+  /** Rects of the active step's targets; `null` without an active step. */
+  getLayout(): GuideLayout | null;
   getState(): GuideState;
-  goTo(guideId: string, stepId: string): boolean;
-  next(guideId: string): boolean;
-  notifyPathname(pathname: string): void;
-  prev(guideId: string): boolean;
-  registerAnchor(
-    stepId: string,
-    element: Element,
-    options?: AnchorOptions
-  ): () => void;
-  registerContent(stepId: string, entry: unknown): () => void;
-  registerLifecycle(stepId: string, hooks: StepLifecycle): () => void;
+  /** Moves the current run to one of its steps. */
+  goTo(stepId: string): boolean;
+  /** Next step of the current run; completes it on the last one. */
+  next(): boolean;
+  prev(): boolean;
+  /** Forgets a guide's record. */
   resetRecord(guideId: string): void;
+  /** The app's router. Call it again when the pathname changes. */
   setRouter(router: GuideRouter | null): void;
+  /** Starts a guide. Refused while another one runs, unless `replace`. */
   start(guideId: string, options?: StartOptions): boolean;
   subscribe(listener: () => void): () => void;
-  subscribeLayout(guideId: string, listener: () => void): () => void;
+  subscribeLayout(listener: () => void): () => void;
 }

@@ -35,9 +35,7 @@ describe("manager exclusivity", () => {
     await flush();
     expect(manager.start("other", { replace: true })).toBe(true);
     await flush();
-    expect(manager.getState().runs.map((run) => run.guide.id)).toEqual([
-      "other",
-    ]);
+    expect(manager.getState().run?.guide.id).toBe("other");
     expect(eventsOf(events, "end")).toEqual([
       { type: "end", guideId: "tour", stepId: "a", reason: "replaced" },
     ]);
@@ -54,7 +52,7 @@ describe("manager exclusivity", () => {
     expect(fake.calls.scroll).toHaveLength(1);
     expect(fake.calls.capture).toBe(1);
     expect(fake.calls.lock).toBe(0);
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(fake.calls.restore).toBe(1);
   });
@@ -64,7 +62,7 @@ describe("manager exclusivity", () => {
     manager.start("tour");
     await flush();
     expect(fake.calls.lock).toBe(1);
-    manager.end("tour", "completed");
+    manager.end("completed");
     await flush();
     expect(fake.calls.unlock).toBe(1);
   });
@@ -89,7 +87,7 @@ describe("manager exclusivity", () => {
       restore: 0,
       unlock: 0,
     });
-    manager.end("other");
+    manager.end();
     await flush();
     expect(fake.calls).toMatchObject({ restore: 1, unlock: 1 });
   });
@@ -116,12 +114,12 @@ describe("manager exclusivity", () => {
     const { manager } = await setup({ guides, fake, scroll: { lock: true } });
     manager.start("tour");
     await flush();
-    manager.end("tour", "completed");
+    manager.end("completed");
     expect(manager.start("other")).toBe(true);
     finishCleanup?.();
     await flush();
     expect(fake.calls).toMatchObject({ capture: 1, lock: 1, unlock: 0 });
-    manager.end("other");
+    manager.end();
     await flush();
     expect(fake.calls).toMatchObject({ restore: 1, unlock: 1 });
   });
@@ -145,13 +143,13 @@ describe("manager exclusivity", () => {
     const { manager, events } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    manager.end("tour");
+    manager.end();
     expect(manager.start("tour")).toBe(true);
-    expect(manager.getState().runs).toHaveLength(1);
+    expect(manager.getState().run?.guide.id).toBe("tour");
     await flush();
     finishCleanup?.();
     await flush();
-    expect(manager.getState().runs).toHaveLength(1);
+    expect(manager.getState().run?.guide.id).toBe("tour");
     expect(runOf(manager, "tour")?.status).toBe("active");
     expect(manager.getState().records.tour).toMatchObject({
       status: "in-progress",
@@ -159,6 +157,45 @@ describe("manager exclusivity", () => {
     });
     expect(eventsOf(events, "end")).toEqual([
       { type: "end", guideId: "tour", stepId: "a", reason: "dismissed" },
+    ]);
+  });
+
+  it("has no run once the newer one ends, even while the one it replaced is still cleaning up", async () => {
+    const fake = createFakeDriver();
+    const [a, b] = mountedSteps(fake, "a", "b");
+    let finishCleanup: (() => void) | undefined;
+    const { manager, events } = await setup({
+      guides: [
+        defineGuide({
+          id: "tour",
+          steps: [
+            {
+              step: a,
+              beforeLeave: () =>
+                new Promise<void>((resolve) => {
+                  finishCleanup = resolve;
+                }),
+            },
+          ],
+        }),
+        defineGuide({ id: "other", steps: [b] }),
+      ],
+      fake,
+    });
+    manager.start("tour");
+    await flush();
+    manager.start("other", { replace: true });
+    await flush();
+    expect(manager.getState().run?.guide.id).toBe("other");
+    manager.end("completed");
+    await flush();
+    expect(manager.getState().run).toBeNull();
+    finishCleanup?.();
+    await flush();
+    expect(manager.getState().run).toBeNull();
+    expect(eventsOf(events, "end").map((event) => event.guideId)).toEqual([
+      "other",
+      "tour",
     ]);
   });
 });

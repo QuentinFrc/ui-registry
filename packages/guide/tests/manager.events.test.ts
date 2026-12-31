@@ -12,13 +12,13 @@ describe("manager events", () => {
     });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await flush();
-    manager.prev("tour");
+    manager.prev();
     await flush();
-    manager.goTo("tour", "b");
+    manager.goTo("b");
     await flush();
-    manager.end("tour", "completed");
+    manager.end("completed");
     await flush();
     expect(events).toEqual([
       {
@@ -90,7 +90,7 @@ describe("manager events", () => {
     });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await vi.advanceTimersByTimeAsync(10);
     expect(events).toContainEqual({
       type: "error",
@@ -120,7 +120,7 @@ describe("manager events", () => {
     });
     manager.start("tour");
     await flush();
-    expect(manager.getState().runs[0]?.status).toBe("active");
+    expect(manager.getState().run?.status).toBe("active");
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("`onEvent` threw."),
       expect.any(Error)

@@ -29,7 +29,7 @@ export function GuideSpotlight({
 
   const dismiss = () => {
     if (closeOnClick && run.dismissible) {
-      end(run.guide.id, "dismissed");
+      end("dismissed");
     }
   };
 

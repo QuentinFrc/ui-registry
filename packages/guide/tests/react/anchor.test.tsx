@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
+
 import { act, render, screen } from "@testing-library/react";
 import { createContext, type ReactNode, use } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { defineGuide } from "../../src/guide.js";
+import { internalsOf } from "../../src/internals.js";
 import {
   type FrameContext,
+  type GuideContext,
   GuideFrame,
   GuideRoot,
   type UseGuideAnchorOptions,
   useGuideAnchor,
-  type WithGuideContext,
 } from "../../src/react/index.js";
 import { createGuideStep } from "../../src/step.js";
 import type { GuideManager, GuideStep, HookContext } from "../../src/types.js";
@@ -66,7 +69,7 @@ const Target = ({ step = a, options, rect, children }: TargetProps) => {
   );
 };
 
-const Hello = ({ ctx }: WithGuideContext) => (
+const hello = (ctx: GuideContext) => (
   <p id={ctx.ids.title}>
     {`hello ${ctx.step.id} ${ctx.index + 1}/${ctx.total}`}
   </p>
@@ -93,11 +96,11 @@ const start = async (manager: GuideManager, guideId = "tour") => {
 };
 
 describe("useGuideAnchor: content", () => {
-  it("renders the content component with its context in the Frame", async () => {
+  it("renders the content with its context in the Frame", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
     render(
       <App manager={manager}>
-        <Target options={{ content: Hello }} />
+        <Target options={{ content: hello }} />
       </App>
     );
     await start(manager);
@@ -110,7 +113,7 @@ describe("useGuideAnchor: content", () => {
 
   it("waits for the content: the step is not active before it registers", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
-    const unregister = manager.registerAnchor(
+    const unregister = internalsOf(manager).registerAnchor(
       "a",
       (() => {
         const element = document.createElement("div");
@@ -126,7 +129,7 @@ describe("useGuideAnchor: content", () => {
     unregister();
     const view = render(
       <GuideRoot manager={manager}>
-        <Target options={{ content: Hello }} />
+        <Target options={{ content: hello }} />
       </GuideRoot>
     );
     await settle();
@@ -135,20 +138,20 @@ describe("useGuideAnchor: content", () => {
   });
 });
 
-describe("useGuideAnchor: render", () => {
-  it("calls render with the context and keeps the latest version while active", async () => {
+describe("useGuideAnchor: latest content", () => {
+  it("calls content with the context and keeps the latest version while active", async () => {
     const { manager } = await createManager({ guides: [tour([a, b])] });
     const Counter = ({ count }: { count: number }) => (
       <Target
         options={{
-          render: (ctx) => <p>{`${ctx.step.id} count ${count}`}</p>,
+          content: (ctx) => <p>{`${ctx.step.id} count ${count}`}</p>,
         }}
       />
     );
     const view = render(
       <App manager={manager}>
         <Counter count={1} />
-        <Target options={{ content: Hello }} step={b} />
+        <Target options={{ content: hello }} step={b} />
       </App>
     );
     await start(manager);
@@ -156,7 +159,7 @@ describe("useGuideAnchor: render", () => {
     view.rerender(
       <App manager={manager}>
         <Counter count={2} />
-        <Target options={{ content: Hello }} step={b} />
+        <Target options={{ content: hello }} step={b} />
       </App>
     );
     expect(screen.getByTestId("frame-tour").textContent).toBe("a count 2");
@@ -167,15 +170,15 @@ describe("useGuideAnchor: render", () => {
     const renderB = vi.fn(() => <p>b</p>);
     const view = render(
       <App manager={manager}>
-        <Target options={{ content: Hello }} />
-        <Target options={{ render: renderB }} step={b} />
+        <Target options={{ content: hello }} />
+        <Target options={{ content: renderB }} step={b} />
       </App>
     );
     await start(manager);
     view.rerender(
       <App manager={manager}>
-        <Target options={{ content: Hello }} />
-        <Target options={{ render: () => renderB() }} step={b} />
+        <Target options={{ content: hello }} />
+        <Target options={{ content: () => renderB() }} step={b} />
       </App>
     );
     expect(renderB).not.toHaveBeenCalled();
@@ -183,9 +186,50 @@ describe("useGuideAnchor: render", () => {
   });
 });
 
+describe("useGuideAnchor: context actions", () => {
+  it("next, prev and end act on the content's own guide only", async () => {
+    const { manager } = await createManager({
+      guides: [tour([a, b]), defineGuide({ id: "other", steps: [b] })],
+    });
+    const contexts: GuideContext[] = [];
+    const content = (ctx: GuideContext) => {
+      contexts.push(ctx);
+      return ctx.step.id;
+    };
+    render(
+      <App manager={manager}>
+        <Target options={{ content }} />
+        <Target options={{ content }} step={b} />
+      </App>
+    );
+    await start(manager);
+    const stale = contexts.at(-1) as GuideContext;
+    act(() => stale.next());
+    await settle();
+    expect(runOf(manager, "tour")?.step?.id).toBe("b");
+    act(() => stale.prev());
+    await settle();
+    expect(runOf(manager, "tour")?.step?.id).toBe("a");
+    act(() => {
+      manager.start("other", { replace: true });
+    });
+    await settle();
+    act(() => {
+      stale.next();
+      stale.prev();
+      stale.end();
+    });
+    await settle();
+    expect(runOf(manager, "other")).toMatchObject({
+      status: "active",
+      step: { id: "b" },
+    });
+  });
+});
+
 describe("useGuideAnchor: portal", () => {
   const Local = createContext("outside");
-  const LocalHint = ({ ctx }: WithGuideContext) => (
+  const LocalHint = ({ ctx }: { ctx: GuideContext }) => (
     <p>{`${use(Local)} ${ctx.step.id}`}</p>
   );
 
@@ -195,7 +239,7 @@ describe("useGuideAnchor: portal", () => {
     const Anchored = () => {
       const { ref, portal } = useGuideAnchor(a, {
         portal: true,
-        content: LocalHint,
+        content: (ctx) => <LocalHint ctx={ctx} />,
       });
       portals.push(portal);
       return (
@@ -222,31 +266,10 @@ describe("useGuideAnchor: portal", () => {
     expect(warned("is not rendered")).toBe(false);
 
     act(() => {
-      manager.end("tour");
+      manager.end();
     });
     await settle();
     expect(portals.at(-1)).toBeNull();
-  });
-
-  it("supports render in portal mode", async () => {
-    const { manager } = await createManager({ guides: [tour([a])] });
-    render(
-      <App manager={manager}>
-        <Local value="inside">
-          <Target
-            options={{
-              portal: true,
-              render: (ctx) => <LocalHint ctx={ctx} />,
-            }}
-          />
-        </Local>
-      </App>
-    );
-    await start(manager);
-    expect(
-      screen.getByTestId("frame-tour").querySelector("[data-guide-outlet]")
-        ?.textContent
-    ).toBe("inside a");
   });
 });
 
@@ -254,7 +277,7 @@ describe("useGuideAnchor: anchors", () => {
   it("registers every element the ref is set on", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
     const Double = ({ both }: { both: boolean }) => {
-      const { ref } = useGuideAnchor(a, { content: Hello });
+      const { ref } = useGuideAnchor(a, { content: hello });
       return (
         <>
           <span data-rect={rectAttr(RECT)} ref={ref} />
@@ -270,17 +293,77 @@ describe("useGuideAnchor: anchors", () => {
       </App>
     );
     await start(manager);
-    expect(manager.getLayout("tour")?.rects).toEqual([
-      RECT,
-      { ...RECT, y: 400 },
-    ]);
+    expect(manager.getLayout()?.rects).toEqual([RECT, { ...RECT, y: 400 }]);
     view.rerender(
       <App manager={manager}>
         <Double both={false} />
       </App>
     );
     await settle();
-    expect(manager.getLayout("tour")?.rects).toEqual([RECT]);
+    expect(manager.getLayout()?.rects).toEqual([RECT]);
+  });
+
+  it("keeps the step active when an inline ref is attached again on each render", async () => {
+    const { manager } = await createManager({ guides: [tour([a])] });
+    let renders = 0;
+    const Inline = ({ label }: { label: string }) => {
+      const { ref } = useGuideAnchor(a, { content: () => label });
+      renders += 1;
+      if (renders > 20) {
+        throw new Error("The anchor re-renders in a loop.");
+      }
+      return (
+        <span data-rect={rectAttr(RECT)} ref={(element) => ref(element)} />
+      );
+    };
+    const view = render(
+      <App manager={manager}>
+        <Inline label="first" />
+      </App>
+    );
+    await start(manager);
+    expect(runOf(manager, "tour")?.status).toBe("active");
+    const statuses: unknown[] = [];
+    manager.subscribe(() => statuses.push(manager.getState().run?.status));
+    view.rerender(
+      <App manager={manager}>
+        <Inline label="second" />
+      </App>
+    );
+    await settle();
+    expect(statuses).toEqual([]);
+    expect(screen.getByTestId("frame-tour").textContent).toBe("second");
+  });
+
+  it("anchors two steps on the same element, each with its content", async () => {
+    const { manager } = await createManager({
+      guides: [tour([a]), defineGuide({ id: "other", steps: [b] })],
+    });
+    const Shared = () => {
+      const { ref: refA } = useGuideAnchor(a, { content: () => "for a" });
+      const { ref: refB } = useGuideAnchor(b, { content: () => "for b" });
+      const ref = (element: Element | null) => {
+        const cleanups = [refA(element), refB(element)];
+        return () => {
+          for (const cleanup of cleanups) {
+            cleanup?.();
+          }
+        };
+      };
+      return <span data-rect={rectAttr(RECT)} ref={ref} />;
+    };
+    render(
+      <App manager={manager}>
+        <Shared />
+      </App>
+    );
+    await start(manager);
+    expect(screen.getByTestId("frame-tour").textContent).toBe("for a");
+    act(() => {
+      manager.start("other", { replace: true });
+    });
+    await settle();
+    expect(screen.getByTestId("frame-other").textContent).toBe("for b");
   });
 
   it("registers only the anchor without content (empty outlet)", async () => {
@@ -301,7 +384,7 @@ describe("useGuideAnchor: anchors", () => {
     const beforeEnter = vi.fn();
     const Toggle = ({ enabled }: { enabled: boolean }) => (
       <Target
-        options={{ content: Hello, enabled, lifecycle: { beforeEnter } }}
+        options={{ content: hello, enabled, lifecycle: { beforeEnter } }}
       />
     );
     const view = render(
@@ -311,7 +394,7 @@ describe("useGuideAnchor: anchors", () => {
     );
     await start(manager);
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    expect(manager.getContent("a")).toBeUndefined();
+    expect(internalsOf(manager).getContent("a")).toBeUndefined();
     view.rerender(
       <App manager={manager}>
         <Toggle enabled />
@@ -336,7 +419,7 @@ describe("useGuideAnchor: lifecycle", () => {
     const Hooked = ({ version }: { version: number }) => (
       <Target
         options={{
-          content: Hello,
+          content: hello,
           lifecycle: {
             beforeEnter: hook(`v${version}.beforeEnter`),
             afterEnter: hook(`v${version}.afterEnter`),
@@ -349,18 +432,18 @@ describe("useGuideAnchor: lifecycle", () => {
     const view = render(
       <App manager={manager}>
         <Hooked version={1} />
-        <Target options={{ content: Hello }} step={b} />
+        <Target options={{ content: hello }} step={b} />
       </App>
     );
     await start(manager);
     view.rerender(
       <App manager={manager}>
         <Hooked version={2} />
-        <Target options={{ content: Hello }} step={b} />
+        <Target options={{ content: hello }} step={b} />
       </App>
     );
     act(() => {
-      manager.next("tour");
+      manager.next();
     });
     await settle();
     expect(calls).toEqual([
@@ -373,7 +456,7 @@ describe("useGuideAnchor: lifecycle", () => {
 
   it("re-registers when the set of hooks changes, and unregisters on unmount", async () => {
     const { manager } = await createManager({ guides: [tour([a])] });
-    const register = vi.spyOn(manager, "registerLifecycle");
+    const register = vi.spyOn(internalsOf(manager), "registerLifecycle");
     const afterEnter = vi.fn();
     const view = render(
       <GuideRoot manager={manager}>

@@ -1,13 +1,11 @@
 import type { GuideDriver } from "../src/driver.js";
-import {
-  type CreateGuideManagerOptions,
-  createGuideManager,
-} from "../src/manager.js";
+import { createManager } from "../src/manager.js";
 import { createGuideStep } from "../src/step.js";
 import { memoryAdapter } from "../src/storage.js";
 import type {
   GuideEvent,
   GuideManager,
+  GuideManagerOptions,
   GuideStep,
   Rect,
 } from "../src/types.js";
@@ -163,26 +161,27 @@ export interface Setup {
   manager: GuideManager;
 }
 
-export const setup = async (
-  options: Partial<CreateGuideManagerOptions> & {
-    guides: CreateGuideManagerOptions["guides"];
-    fake?: FakeDriver;
-  }
-): Promise<Setup> => {
-  const fake = options.fake ?? createFakeDriver();
+export const setup = async ({
+  fake = createFakeDriver(),
+  ...options
+}: GuideManagerOptions & { fake?: FakeDriver }): Promise<Setup> => {
   const events: GuideEvent[] = [];
-  const manager = createGuideManager({
-    storage: memoryAdapter(),
-    driver: fake.driver,
-    onEvent: (event) => events.push(event),
-    ...options,
-  });
+  const manager = createManager(
+    {
+      storage: memoryAdapter(),
+      onEvent: (event) => events.push(event),
+      ...options,
+    },
+    fake.driver
+  );
   await flush();
   return { manager, fake, events };
 };
 
-export const runOf = (manager: GuideManager, guideId: string) =>
-  manager.getState().runs.find((run) => run.guide.id === guideId) ?? null;
+export const runOf = (manager: GuideManager, guideId: string) => {
+  const { run } = manager.getState();
+  return run?.guide.id === guideId ? run : null;
+};
 
 export const eventsOf = <T extends GuideEvent["type"]>(
   events: GuideEvent[],

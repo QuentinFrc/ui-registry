@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../src/guide.js";
-import type { GuideEntry, MissingAction } from "../src/types.js";
+import { internalsOf } from "../src/internals.js";
+import type { GuideEntry, GuideEvent, MissingAction } from "../src/types.js";
 import {
   createFakeDriver,
   EMPTY_RECT,
@@ -62,7 +63,7 @@ describe("manager missing", () => {
     const { manager, events } = await missingSetup("skip", ["b"]);
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(runOf(manager, "tour")?.step?.id).toBe("c");
     expect(eventsOf(events, "missing")).toEqual([
@@ -77,7 +78,7 @@ describe("manager missing", () => {
     const { manager, events } = await missingSetup("skip", ["c"]);
     manager.start("tour", { from: "b" });
     await flush();
-    manager.next("tour");
+    manager.next();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(eventsOf(events, "end")[0]?.reason).toBe("completed");
   });
@@ -86,16 +87,16 @@ describe("manager missing", () => {
     const { manager } = await missingSetup("skip", ["b"]);
     manager.start("tour", { from: "c" });
     await flush();
-    manager.prev("tour");
+    manager.prev();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(runOf(manager, "tour")?.step?.id).toBe("a");
-    manager.end("tour");
+    manager.end();
     await flush();
 
     const second = await missingSetup("skip", ["a"]);
     second.manager.start("tour", { from: "b" });
     await flush();
-    second.manager.prev("tour");
+    second.manager.prev();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(runOf(second.manager, "tour")).toMatchObject({
       status: "active",
@@ -106,7 +107,7 @@ describe("manager missing", () => {
   it("ends with `missing` when skipping backward without current step", async () => {
     const { manager, events } = await missingSetup("skip", ["a", "b"]);
     manager.start("tour", { from: "b" });
-    manager.prev("tour");
+    manager.prev();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(eventsOf(events, "end")[0]?.reason).toBe("missing");
   });
@@ -115,7 +116,7 @@ describe("manager missing", () => {
     const { manager, events } = await missingSetup("end", ["b"]);
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(eventsOf(events, "missing")[0]?.action).toBe("end");
     expect(eventsOf(events, "end")[0]).toMatchObject({
@@ -138,7 +139,7 @@ describe("manager missing", () => {
     const { manager, events } = await setup({ guides: [guide], fake });
     manager.start("tour");
     await flush();
-    manager.next("tour");
+    manager.next();
     await vi.advanceTimersByTimeAsync(10);
     expect(eventsOf(events, "end")[0]?.reason).toBe("missing");
   });
@@ -147,41 +148,48 @@ describe("manager missing", () => {
     const { manager, fake } = await missingSetup("skip", ["a"]);
     const anchor = fakeElement("anchor");
     const second = fakeElement("second");
-    const cleanup = manager.registerAnchor("a", anchor);
-    const cleanupSecond = manager.registerAnchor("a", second);
+    const cleanup = internalsOf(manager).registerAnchor("a", anchor);
+    const cleanupSecond = internalsOf(manager).registerAnchor("a", second);
     manager.start("tour");
     await flush();
     expect([...fake.tracked][0]?.elements).toEqual([anchor, second]);
     cleanup();
     cleanup();
+    await flush();
     expect([...fake.tracked][0]?.elements).toEqual([second]);
     cleanupSecond();
   });
 
   it("waits for the content when the anchor declares one", async () => {
     const { manager } = await missingSetup();
-    const cleanupAnchor = manager.registerAnchor("a", fakeElement("anchor"), {
-      content: true,
-    });
+    const cleanupAnchor = internalsOf(manager).registerAnchor(
+      "a",
+      fakeElement("anchor"),
+      {
+        content: true,
+      }
+    );
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    const cleanupFirst = manager.registerContent("a", "first");
-    const cleanupSecond = manager.registerContent("a", "second");
+    const cleanupFirst = internalsOf(manager).registerContent("a", "first");
+    const cleanupSecond = internalsOf(manager).registerContent("a", "second");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(manager.getContent("a")).toBe("second");
+    expect(internalsOf(manager).getContent("a")).toBe("second");
     cleanupSecond();
     cleanupSecond();
-    expect(manager.getContent("a")).toBe("first");
+    expect(internalsOf(manager).getContent("a")).toBe("first");
     cleanupFirst();
-    expect(manager.getContent("a")).toBeUndefined();
+    expect(internalsOf(manager).getContent("a")).toBeUndefined();
     cleanupAnchor();
   });
 
   it("warns about a missing content", async () => {
     const { manager } = await missingSetup();
-    manager.registerAnchor("a", fakeElement("anchor"), { content: true });
+    internalsOf(manager).registerAnchor("a", fakeElement("anchor"), {
+      content: true,
+    });
     manager.start("tour");
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(console.warn).toHaveBeenCalledWith(
@@ -191,14 +199,18 @@ describe("manager missing", () => {
 
   it("goes back to the wait when the anchor unmounts, then recovers", async () => {
     const { manager, fake } = await missingSetup("skip", ["a"]);
-    const cleanup = manager.registerAnchor("a", fakeElement("anchor"));
+    const cleanup = internalsOf(manager).registerAnchor(
+      "a",
+      fakeElement("anchor")
+    );
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")).not.toBeNull();
+    expect(manager.getLayout()).not.toBeNull();
     cleanup();
+    await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    expect(manager.getLayout("tour")).toBeNull();
-    manager.registerAnchor("a", fakeElement("again"));
+    expect(manager.getLayout()).toBeNull();
+    internalsOf(manager).registerAnchor("a", fakeElement("again"));
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({
       status: "active",
@@ -212,15 +224,20 @@ describe("manager missing", () => {
     manager.start("tour");
     await flush();
     const extra = fakeElement("extra");
-    manager.registerAnchor("a", extra);
+    internalsOf(manager).registerAnchor("a", extra);
+    await flush();
     expect([...fake.tracked][0]?.elements).toEqual([extra]);
-    manager.registerAnchor("b", fakeElement("other"));
+    internalsOf(manager).registerAnchor("b", fakeElement("other"));
+    await flush();
     expect(fake.tracked.size).toBe(1);
   });
 
   it("skips to the next step when the lost anchor never comes back", async () => {
     const { manager, events } = await missingSetup("skip", ["a"]);
-    const cleanup = manager.registerAnchor("a", fakeElement("anchor"));
+    const cleanup = internalsOf(manager).registerAnchor(
+      "a",
+      fakeElement("anchor")
+    );
     manager.start("tour");
     await flush();
     cleanup();
@@ -278,7 +295,7 @@ describe("manager missing", () => {
 
     // A new request still cancels a pending recovery.
     fake.resize(element as Element, EMPTY_RECT);
-    manager.end("tour");
+    manager.end();
     await vi.advanceTimersByTimeAsync(WAIT);
     expect(eventsOf(events, "missing")).toEqual([]);
   });
@@ -289,8 +306,37 @@ describe("manager missing", () => {
     await flush();
     const [element] = fake.driver.query("#a");
     fake.resize(element as Element, EMPTY_RECT);
-    manager.end("tour");
+    manager.end();
     await vi.advanceTimersByTimeAsync(WAIT);
-    expect(manager.getState().runs).toEqual([]);
+    expect(manager.getState().run).toBeNull();
+  });
+
+  it("ends once when onEvent ends the run on a missing target", async () => {
+    const fake = createFakeDriver();
+    const [a] = mountedSteps(fake, "a");
+    fake.unmount("#a");
+    const events: GuideEvent[] = [];
+    const { manager } = await setup({
+      guides: [
+        defineGuide({
+          id: "tour",
+          waitTimeout: WAIT,
+          onMissing: "end",
+          steps: [a],
+        }),
+      ],
+      fake,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "missing") {
+          manager.end();
+        }
+      },
+    });
+    manager.start("tour");
+    await vi.advanceTimersByTimeAsync(WAIT);
+    await flush();
+    expect(eventsOf(events, "end")).toMatchObject([{ reason: "dismissed" }]);
+    expect(manager.getState().records.tour?.status).toBe("dismissed");
   });
 });

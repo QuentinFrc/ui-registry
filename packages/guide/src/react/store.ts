@@ -1,5 +1,4 @@
 import {
-  type ComponentType,
   createContext,
   use,
   useCallback,
@@ -13,7 +12,7 @@ import type {
   GuideState,
   GuideStep,
 } from "../types.js";
-import type { GuideContext, GuideRender, WithGuideContext } from "./types.js";
+import type { GuideContent, GuideContext } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Root context
@@ -59,21 +58,6 @@ const createEmitter = (): Emitter => {
   };
 };
 
-const registries = new WeakMap<GuideManager, Emitter>();
-
-/**
- * Notified when a content is (un)registered on the manager: the manager has
- * no public channel for it, the Frame outlets re-read `getContent` on it.
- */
-export const contentRegistry = (manager: GuideManager): Emitter => {
-  let emitter = registries.get(manager);
-  if (!emitter) {
-    emitter = createEmitter();
-    registries.set(manager, emitter);
-  }
-  return emitter;
-};
-
 /**
  * Selected slice of the manager's state. The result is cached per state and
  * selector, so a selector may derive a new object.
@@ -101,26 +85,10 @@ export const useGuideState = <T>(
 };
 
 const noLayout = (): null => null;
-const noSubscription = () => () => undefined;
 
-/** Layout channel of a run (`null` without run or without active step). */
-export const useGuideLayout = (
-  manager: GuideManager,
-  guideId: string | null
-): GuideLayout | null => {
-  const subscribe = useCallback(
-    (listener: () => void) =>
-      guideId === null
-        ? noSubscription()
-        : manager.subscribeLayout(guideId, listener),
-    [manager, guideId]
-  );
-  const getSnapshot = useCallback(
-    () => (guideId === null ? null : manager.getLayout(guideId)),
-    [manager, guideId]
-  );
-  return useSyncExternalStore(subscribe, getSnapshot, noLayout);
-};
+/** Rects of the active step's targets (`null` without an active step). */
+export const useGuideLayout = (manager: GuideManager): GuideLayout | null =>
+  useSyncExternalStore(manager.subscribeLayout, manager.getLayout, noLayout);
 
 // ---------------------------------------------------------------------------
 // Guide context
@@ -136,6 +104,8 @@ export const createGuideContext = (
 ): GuideContext => {
   const { guide, step, index, total, dismissible } = run;
   const base = `${idPrefix}${guide.id.replace(WHITESPACE, "-")}`;
+  // A content may call these late (after a request): never on another guide.
+  const isCurrent = () => manager.getState().run?.guide.id === guide.id;
   return {
     guide,
     step,
@@ -145,13 +115,19 @@ export const createGuideContext = (
     isLast: index === total - 1,
     dismissible,
     next: () => {
-      manager.next(guide.id);
+      if (isCurrent()) {
+        manager.next();
+      }
     },
     prev: () => {
-      manager.prev(guide.id);
+      if (isCurrent()) {
+        manager.prev();
+      }
     },
     end: (reason) => {
-      manager.end(guide.id, reason);
+      if (isCurrent()) {
+        manager.end(reason);
+      }
     },
     ids: { title: `${base}-title`, description: `${base}-description` },
   };
@@ -162,16 +138,15 @@ export const createGuideContext = (
 
 /**
  * What `useGuideAnchor` registers as the content of a step (`registerContent`).
- * Mutable: the anchor keeps the latest `content` / `render` in it and
+ * Mutable: the anchor keeps the latest `content` in it and
  * notifies the Frame outlet; the outlet gives back its DOM node (portal mode).
  */
 export interface ContentSlot {
-  content: ComponentType<WithGuideContext> | undefined;
+  content: GuideContent | undefined;
   getOutlet(): Element | null;
   getVersion(): number;
   notify(): void;
   portal: boolean;
-  render: GuideRender | undefined;
   /** Sets the portal target; returns its release. */
   setOutlet(node: Element): () => void;
   subscribe(listener: () => void): () => void;
@@ -187,7 +162,6 @@ export const createContentSlot = (): ContentSlot => {
   };
   return {
     content: undefined,
-    render: undefined,
     portal: false,
     getOutlet: () => outlet,
     getVersion: () => version,

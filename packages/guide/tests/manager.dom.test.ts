@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineGuide } from "../src/guide.js";
-import {
-  type CreateGuideManagerOptions,
-  createGuideManager,
-} from "../src/manager.js";
+import { internalsOf } from "../src/internals.js";
+import { createGuideManager } from "../src/manager.js";
 import { createGuideStep } from "../src/step.js";
 import { memoryAdapter } from "../src/storage.js";
-import type { GuideEvent, GuideManager } from "../src/types.js";
+import type {
+  GuideEvent,
+  GuideManager,
+  GuideManagerOptions,
+} from "../src/types.js";
 import {
   installFrames,
   installObservers,
@@ -24,10 +27,7 @@ const VIEW = { x: 0, y: 0, width: 1000, height: 800 };
 
 const managers: GuideManager[] = [];
 
-const create = async (
-  options: Omit<CreateGuideManagerOptions, "storage"> &
-    Partial<Pick<CreateGuideManagerOptions, "storage">>
-) => {
+const create = async (options: GuideManagerOptions) => {
   const events: GuideEvent[] = [];
   const manager = createGuideManager({
     storage: memoryAdapter(),
@@ -69,7 +69,7 @@ describe("manager with the DOM driver: targets", () => {
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")).toMatchObject({ status: "active" });
-    expect(manager.getLayout("tour")).toEqual({
+    expect(manager.getLayout()).toEqual({
       rects: [RECT],
       view: VIEW,
       viewport: { width: 1000, height: 800 },
@@ -85,14 +85,11 @@ describe("manager with the DOM driver: targets", () => {
     const hidden = mountElement(EMPTY);
     const second = mountElement({ ...RECT, y: 300 });
     for (const element of [first, hidden, second]) {
-      manager.registerAnchor("a", element);
+      internalsOf(manager).registerAnchor("a", element);
     }
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([
-      RECT,
-      { ...RECT, y: 300 },
-    ]);
+    expect(manager.getLayout()?.rects).toEqual([RECT, { ...RECT, y: 300 }]);
   });
 
   it("resolves function and array targets", async () => {
@@ -103,13 +100,10 @@ describe("manager with the DOM driver: targets", () => {
     const { manager } = await create({ guides: [tour([byFunction, byArray])] });
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([RECT]);
-    manager.next("tour");
+    expect(manager.getLayout()?.rects).toEqual([RECT]);
+    manager.next();
     await flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([
-      RECT,
-      { ...RECT, y: 200 },
-    ]);
+    expect(manager.getLayout()?.rects).toEqual([RECT, { ...RECT, y: 200 }]);
   });
 
   it("resolves an invalid selector to no target, with a dev warning", async () => {
@@ -171,7 +165,7 @@ describe("manager with the DOM driver: waiting", () => {
     manager.start("tour");
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    manager.registerAnchor("a", mountElement(RECT));
+    internalsOf(manager).registerAnchor("a", mountElement(RECT));
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
   });
@@ -183,28 +177,28 @@ describe("manager with the DOM driver: tracking", () => {
     const step = createGuideStep({ id: "a", target: ".row" });
     const { manager } = await create({ guides: [tour([step])] });
     const listener = vi.fn();
-    manager.subscribeLayout("tour", listener);
+    manager.subscribeLayout(listener);
     manager.start("tour");
     await flush();
     expect(listener).toHaveBeenCalledTimes(1);
-    const layout = manager.getLayout("tour");
+    const layout = manager.getLayout();
 
     document.dispatchEvent(new Event("scroll"));
     frames.flush();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(manager.getLayout("tour")).toBe(layout);
+    expect(manager.getLayout()).toBe(layout);
 
     setRect(element, { ...RECT, y: 60 });
     observers.resize.at(-1)?.trigger();
     frames.flush();
     expect(listener).toHaveBeenCalledTimes(2);
-    expect(manager.getLayout("tour")?.rects).toEqual([{ ...RECT, y: 60 }]);
+    expect(manager.getLayout()?.rects).toEqual([{ ...RECT, y: 60 }]);
 
     setViewport(800, 600);
     window.dispatchEvent(new Event("resize"));
     frames.flush();
     expect(listener).toHaveBeenCalledTimes(3);
-    expect(manager.getLayout("tour")).toMatchObject({
+    expect(manager.getLayout()).toMatchObject({
       view: { width: 800, height: 600 },
       viewport: { width: 800, height: 600 },
     });
@@ -212,18 +206,16 @@ describe("manager with the DOM driver: tracking", () => {
     const other = mountElement({ ...RECT, x: 300 }, { class: "row" });
     document.dispatchEvent(new Event("scroll"));
     frames.flush();
-    expect(manager.getLayout("tour")?.rects).toHaveLength(2);
+    expect(manager.getLayout()?.rects).toHaveLength(2);
     other.remove();
     setRect(element, { ...RECT, y: 70 });
     document.dispatchEvent(new Event("scroll"));
     frames.flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([{ ...RECT, y: 70 }]);
+    expect(manager.getLayout()?.rects).toEqual([{ ...RECT, y: 70 }]);
     setRect(element, { ...RECT, y: 70, width: 50 });
     document.dispatchEvent(new Event("scroll"));
     frames.flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([
-      { ...RECT, y: 70, width: 50 },
-    ]);
+    expect(manager.getLayout()?.rects).toEqual([{ ...RECT, y: 70, width: 50 }]);
   });
 
   it("goes back to the wait when the anchor unmounts, then recovers", async () => {
@@ -239,7 +231,7 @@ describe("manager with the DOM driver: tracking", () => {
     observer?.trigger();
     frames.flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
-    expect(manager.getLayout("tour")).toBeNull();
+    expect(manager.getLayout()).toBeNull();
     expect(observer?.disconnected).toBe(true);
 
     mountElement(RECT, { class: "row" });
@@ -247,21 +239,22 @@ describe("manager with the DOM driver: tracking", () => {
     frames.flush();
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(manager.getLayout("tour")?.rects).toEqual([RECT]);
+    expect(manager.getLayout()?.rects).toEqual([RECT]);
   });
 
   it("updates the layout in place when anchors change while active", async () => {
     const step = createGuideStep({ id: "a" });
     const { manager } = await create({ guides: [tour([step])] });
     const first = mountElement(RECT);
-    manager.registerAnchor("a", first);
+    internalsOf(manager).registerAnchor("a", first);
     manager.start("tour");
     await flush();
     const seen: unknown[] = [];
-    manager.subscribeLayout("tour", () => seen.push(manager.getLayout("tour")));
+    manager.subscribeLayout(() => seen.push(manager.getLayout()));
 
     const second = mountElement({ ...RECT, y: 300 });
-    const unregister = manager.registerAnchor("a", second);
+    const unregister = internalsOf(manager).registerAnchor("a", second);
+    await flush();
     expect(seen).toEqual([
       expect.objectContaining({ rects: [RECT, { ...RECT, y: 300 }] }),
     ]);
@@ -270,9 +263,11 @@ describe("manager with the DOM driver: tracking", () => {
       second,
     ]);
     // A content registration moves nothing: no notification.
-    manager.registerContent("a", {});
+    internalsOf(manager).registerContent("a", {});
+    await flush();
     expect(seen).toHaveLength(1);
     unregister();
+    await flush();
     expect(seen).toEqual([
       expect.anything(),
       expect.objectContaining({ rects: [RECT] }),
@@ -293,7 +288,7 @@ describe("manager with the DOM driver: tracking", () => {
     await flush();
     frames.flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(manager.getLayout("tour")?.rects).toEqual([{ ...RECT, y: 100 }]);
+    expect(manager.getLayout()?.rects).toEqual([{ ...RECT, y: 100 }]);
     expect(first?.disconnected).toBe(true);
     const second = observers.resize.at(-1);
     expect([...(second?.targets ?? [])]).toEqual([replacement]);
@@ -302,7 +297,7 @@ describe("manager with the DOM driver: tracking", () => {
     setRect(replacement, { ...RECT, y: 100, height: 80 });
     second?.trigger();
     frames.flush();
-    expect(manager.getLayout("tour")?.rects).toEqual([
+    expect(manager.getLayout()?.rects).toEqual([
       { ...RECT, y: 100, height: 80 },
     ]);
   });
@@ -318,7 +313,7 @@ describe("manager with the DOM driver: tracking", () => {
     });
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")?.view).toEqual({
+    expect(manager.getLayout()?.view).toEqual({
       x: 50,
       y: 60,
       width: 500,
@@ -327,7 +322,7 @@ describe("manager with the DOM driver: tracking", () => {
     current = null;
     window.dispatchEvent(new Event("resize"));
     frames.flush();
-    expect(manager.getLayout("tour")?.view).toEqual(VIEW);
+    expect(manager.getLayout()?.view).toEqual(VIEW);
   });
 
   it("falls back to the viewport when the collision container throws", async () => {
@@ -341,7 +336,7 @@ describe("manager with the DOM driver: tracking", () => {
     });
     manager.start("tour");
     await flush();
-    expect(manager.getLayout("tour")?.view).toEqual(VIEW);
+    expect(manager.getLayout()?.view).toEqual(VIEW);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("collisionContainer"),
       expect.any(Error)
@@ -371,7 +366,7 @@ describe("manager with the DOM driver: scroll", () => {
     element.dispatchEvent(new Event("scrollend"));
     await vi.advanceTimersByTimeAsync(0);
     expect(runOf(manager, "tour")?.status).toBe("active");
-    expect(manager.getLayout("tour")?.rects).toEqual([{ ...RECT, y: 0 }]);
+    expect(manager.getLayout()?.rects).toEqual([{ ...RECT, y: 0 }]);
   });
 
   it("locks the scroll during a run and restores it at the end", async () => {
@@ -387,7 +382,7 @@ describe("manager with the DOM driver: scroll", () => {
     await flush();
     expect(style.getPropertyValue("overflow")).toBe("hidden");
     expect(style.getPropertyValue("scrollbar-gutter")).toBe("stable");
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(style.getPropertyValue("overflow")).toBe("auto");
     expect(style.getPropertyValue("scrollbar-gutter")).toBe("");
@@ -406,7 +401,7 @@ describe("manager with the DOM driver: scroll", () => {
     frame.tabIndex = -1;
     document.body.append(frame);
     frame.focus();
-    manager.end("tour");
+    manager.end();
     await flush();
     expect(document.activeElement).toBe(button);
   });
@@ -496,7 +491,7 @@ describe("manager with the DOM driver: cleanup", () => {
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("active");
     // Destroyed while waiting for the next target, after tracking the first.
-    manager.next("tour");
+    manager.next();
     await flush();
     expect(runOf(manager, "tour")?.status).toBe("transitioning");
     expect(mutations.observed).toBeGreaterThanOrEqual(2);

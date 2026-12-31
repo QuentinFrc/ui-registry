@@ -6,17 +6,23 @@ export const metadata = {
 
 # Content
 
-The component that owns the target also owns the step's content, because that is where the props, the state and the providers are. `useGuideAnchor` takes it in one of three forms:
+The component that owns the target also owns the step's content, because that is where the props, the state and the providers are. `useGuideAnchor` takes it as a function of the context:
 
 ```tsx
-// content: a component, rendered by the frame. Own hooks and state; keep its identity stable.
-useGuideAnchor(step, { content: CreateGroupContent });
+const { ref } = useGuideAnchor(createGroupStep, {
+  content: (ctx) => <TourTitle ctx={ctx}>{`You have ${count} groups`}</TourTitle>,
+});
+```
 
-// render: a function, called with the context. Sees the closure (props, state), no remount.
-useGuideAnchor(step, { render: (ctx) => <CreateGroupContent ctx={ctx} count={count} /> });
+It sees the closure (props, state), and its latest version reaches the frame while the step is active. It is called like a render function, so hooks go in a component that it returns: `content: (ctx) => <CreateGroupHelp ctx={ctx} />`.
 
-// portal: the content renders in this component's tree (local providers), portaled into the frame.
-const { ref, portal } = useGuideAnchor(formStep, { portal: true, content: FormHelp });
+The content renders in the frame, which is mounted at the root. When it needs a provider that only exists around the target (a form context, a local store), `portal: true` renders it in this component's tree and portals it into the frame:
+
+```tsx
+const { ref, portal } = useGuideAnchor(formStep, {
+  portal: true,
+  content: (ctx) => <FormHelp ctx={ctx} />,
+});
 return (
   <>
     <Field ref={ref} />
@@ -25,6 +31,4 @@ return (
 );
 ```
 
-Pick `content` by default, `render` when the text depends on the component's props or state, and `portal` only when the content needs a provider that the frame, mounted at the root, does not see (a form context, a local store).
-
-Every form receives `ctx`: the guide, the step, `index`, `total`, `isFirst`, `isLast`, `dismissible`, `next()`, `prev()`, `end()` and `ids`. `ids.title` and `ids.description` are the ids the frame points `aria-labelledby` and `aria-describedby` at; `TourTitle` and `TourDescription` from the registry set them for you.
+`ctx` carries the guide, the step, `index`, `total`, `isFirst`, `isLast`, `dismissible`, `next()`, `prev()`, `end()` and `ids`. `ids.title` and `ids.description` are the ids the frame points `aria-labelledby` and `aria-describedby` at; `TourTitle` and `TourDescription` from the registry set them for you.
