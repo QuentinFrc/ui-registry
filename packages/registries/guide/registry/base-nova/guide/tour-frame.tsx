@@ -46,8 +46,10 @@ export function TourFrame({ className, labels }: TourFrameProps) {
       {(frame) => (
         <Card
           {...frame.floatingProps}
+          // `transition-none`: `duration-200` is for the entry animation. It would
+          // also delay `visibility`, and a hidden frame cannot take the focus.
           className={cn(
-            "fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-80 max-w-[calc(100vw-2rem)] animate-in pb-0 shadow-lg outline-none duration-200 motion-reduce:animate-none",
+            "fade-in-0 zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-80 max-w-[calc(100vw-2rem)] animate-in pb-0 shadow-lg outline-none transition-none duration-200 motion-reduce:animate-none",
             className
           )}
           data-slot="tour-frame"

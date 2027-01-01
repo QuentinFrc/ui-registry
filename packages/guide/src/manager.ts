@@ -151,7 +151,8 @@ export const createManager = (
     };
   };
 
-  let state = buildState();
+  const initialState = buildState();
+  let state = initialState;
 
   const refresh = () => {
     state = buildState();
@@ -535,6 +536,7 @@ export const createManager = (
     },
     [INTERNALS]: {
       getContent: registry.contentOf,
+      getInitialState: () => initialState,
       getPresentation,
       registerAnchor: registry.registerAnchor,
       registerContent: registry.registerContent,

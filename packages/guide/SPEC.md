@@ -35,7 +35,8 @@ Registry `guide` (base-nova, fichiers possédés par l'app une fois installés) 
 | `guide-spotlight` | component | Voile `bg-black/50` + trou du spotlight, clic = fermer (si `dismissible`). |
 | `welcome-dialog` | component | Exemple d'auto-start : lit le record, propose Démarrer / Reprendre / Passer. |
 
-Pas de SSR à gérer : toute la donnée est client. Le rendu serveur produit simplement « aucun run ».
+Pas de SSR à gérer : toute la donnée est client. Le rendu serveur produit simplement « aucun run », et
+l'hydratation part du même état initial, même si le storage a déjà été lu.
 
 ## 1. Step
 
