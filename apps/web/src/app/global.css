@@ -4,6 +4,8 @@
 
 /* Kit sources rendered in live demos. */
 @source "../../../../packages/registries/kit/registry";
+/* Guide sources rendered in the live demo. */
+@source "../../../../packages/registries/guide/registry";
 /* Shared shadcn components used by the site (code blocks…). */
 @source "../../../../packages/ui/src/components/ui/code-block.tsx";
 @source "../../../../packages/ui/src/components/ui/button.tsx";

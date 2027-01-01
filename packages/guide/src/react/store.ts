@@ -5,6 +5,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { internalsOf } from "../internals.js";
 import type {
   GuideLayout,
   GuideManager,
@@ -81,7 +82,21 @@ export const useGuideState = <T>(
     cache.current = { state, selector, value };
     return value;
   }, [manager, selector]);
-  return useSyncExternalStore(manager.subscribe, getSnapshot, getSnapshot);
+  // The storage may be read before React hydrates: hydrating on the initial
+  // state matches the server markup, whatever the records are.
+  const initial = useRef<{ selector: typeof selector; value: T } | null>(null);
+  const getServerSnapshot = useCallback(() => {
+    if (initial.current?.selector !== selector) {
+      const state = internalsOf(manager).getInitialState();
+      initial.current = { selector, value: selector(state) };
+    }
+    return initial.current.value;
+  }, [manager, selector]);
+  return useSyncExternalStore(
+    manager.subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
 };
 
 const noLayout = (): null => null;

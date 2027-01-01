@@ -1,6 +1,7 @@
 import type {
   Align,
   GuideManager,
+  GuideState,
   PlacementStrategy,
   Side,
   StepLifecycle,
@@ -29,6 +30,8 @@ export interface AnchorOptions {
 export interface GuideInternals {
   /** Latest content registered for a step. */
   getContent(stepId: string): unknown;
+  /** State at creation, before the storage is read: what a server renders. */
+  getInitialState(): GuideState;
   /** `null` without a current step. */
   getPresentation(): GuidePresentation | null;
   registerAnchor(
