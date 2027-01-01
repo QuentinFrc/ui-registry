@@ -1,7 +1,6 @@
 {
   "name": "@ui-registries/guide",
   "version": "0.0.0",
-  "private": true,
   "description": "Guide users through your UI: anchored steps, cross-page sequences, lifecycle hooks and persistence.",
   "keywords": [
     "guide",
@@ -11,9 +10,10 @@
     "react"
   ],
   "homepage": "https://ui-registry.com/packages/guide",
+  "bugs": "https://github.com/QuentinFrc/ui-registry/issues",
   "repository": {
     "type": "git",
-    "url": "https://github.com/QuentinFrc/ui-registry.git",
+    "url": "git+https://github.com/QuentinFrc/ui-registry.git",
     "directory": "packages/guide"
   },
   "license": "MIT",
@@ -53,7 +53,8 @@
     "dev": "tsup --watch",
     "test": "vitest run --coverage",
     "test:watch": "vitest",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "lint:package": "publint --strict && attw --pack . --profile esm-only"
   },
   "peerDependencies": {
     "@tanstack/react-router": "^1.0.0",

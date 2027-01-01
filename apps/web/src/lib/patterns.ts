@@ -1,5 +1,6 @@
 import type { CatalogMedia } from "@/lib/catalog";
 import { PDF_DOCS_BASE } from "@/lib/pdf-docs";
+import guidePackage from "../../../../packages/guide/package.json";
 import pdfPackage from "../../../../packages/pdf/package.json";
 
 /** One problem solved end to end: its library and its blocks together. */
@@ -18,6 +19,10 @@ export interface Pattern {
   version?: string;
 }
 
+/** `0.0.0` is the version of a package before its first release. */
+const publishedVersion = ({ version }: { version: string }) =>
+  version === "0.0.0" ? undefined : version;
+
 export const patterns: readonly Pattern[] = [
   {
     slug: "pdf",
@@ -26,7 +31,7 @@ export const patterns: readonly Pattern[] = [
     description:
       "React primitives and Tailwind classes for react-pdf, plus ready-made documents to copy in.",
     status: "alpha",
-    version: pdfPackage.version,
+    version: publishedVersion(pdfPackage),
     href: PDF_DOCS_BASE,
     media: {
       kind: "pages",
@@ -45,6 +50,7 @@ export const patterns: readonly Pattern[] = [
     description:
       "Anchored steps and tours that cross pages. Headless core, shadcn UI.",
     status: "alpha",
+    version: publishedVersion(guidePackage),
     href: "/packages/guide",
   },
 ] as const;
