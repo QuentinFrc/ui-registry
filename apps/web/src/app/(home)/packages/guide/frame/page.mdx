@@ -27,8 +27,13 @@ The **frame** is the floating container of a run: position, chrome, counter, nav
 
 ```tsx
 <TourFrame
-  labels={{ skip: "Passer", previous: "Précédent", next: "Suivant", finish: "Terminer" }}
-  stepLabel={({ current, total }) => `${current} / ${total}`} // null hides it
+  labels={{
+    skip: "Passer",
+    previous: "Précédent",
+    next: "Suivant",
+    finish: "Terminer",
+    step: ({ current, total }) => `${current} / ${total}`, // null hides it
+  }}
 />
 ```
 

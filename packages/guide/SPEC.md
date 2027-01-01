@@ -24,6 +24,8 @@ Le package décrit la mécanique ; les usages (frame de tour, spotlight, dialogu
 |---|---|---|
 | `@ui-registries/guide` | `createGuideStep`, `defineGuide`, `onPage`, `createGuideManager`, `localStorageAdapter`, `memoryAdapter`, `defaultPlacement`, `spotlightPath`, types | aucune |
 | `@ui-registries/guide/react` | `GuideRoot`, `useGuide`, `useGuideAnchor`, `GuideFrame`, `useGuideSpotlight`, types `GuideContext`, `WithGuideContext`, `FrameContext` | `react` (peer, optionnel pour l'entrée vanilla) |
+| `@ui-registries/guide/next` | `useGuideRouter()` : App Router de Next.js | `next` (peer optionnel) |
+| `@ui-registries/guide/tanstack-router` | `useGuideRouter()` : TanStack Router, `basepath` compris | `@tanstack/react-router` (peer optionnel) |
 
 Registry `guide` (base-nova, fichiers possédés par l'app une fois installés) :
 
@@ -32,7 +34,6 @@ Registry `guide` (base-nova, fichiers possédés par l'app une fois installés) 
 | `tour-frame` | component | Frame modale shadcn : contenu, compteur, Passer / Précédent / Suivant / Terminer. Libellés en props, défauts anglais. |
 | `guide-spotlight` | component | Voile `bg-black/50` + trou du spotlight, clic = fermer (si `dismissible`). |
 | `welcome-dialog` | component | Exemple d'auto-start : lit le record, propose Démarrer / Reprendre / Passer. |
-| `next-router-adapter` | lib | `nextRouterAdapter({ router, pathname })`. |
 
 Pas de SSR à gérer : toute la donnée est client. Le rendu serveur produit simplement « aucun run ».
 
@@ -339,7 +340,7 @@ type GuideEvent =
 ```tsx
 <GuideRoot
   manager={guides}
-  router={nextRouterAdapter({ router: useRouter(), pathname: usePathname() })} // optionnel
+  router={useGuideRouter()} // optionnel, de `/next` ou `/tanstack-router`
 >
   {children}
   <GuideSpotlight />                                   {/* registry */}
@@ -452,18 +453,11 @@ type FrameContext = GuideContext & {
 
 - **`tour-frame`** : `GuideFrame` ; `Card` + `Button` shadcn ; masque
   « Passer » si `!ctx.dismissible` ; « Terminer » au dernier step ; animations CSS via `data-side`
-  (pas de `motion`). Props : `labels`, `className`, `stepLabel`.
+  (pas de `motion`). Props : `labels` (boutons et `step`, le compteur ; `step: null` le masque), `className`.
 - **`guide-spotlight`** : `useGuideSpotlight()` ; clic → `end("dismissed")` si `dismissible` (prop
   `closeOnClick`, défaut true).
 - **`welcome-dialog`** : `AlertDialog` shadcn ; ouvert quand `hydrated` et record absent (ou
   `in-progress` → variante « Reprendre ») ; `start` / `dismiss(guideId)`.
-- **`next-router-adapter`** :
-
-  ```ts
-  export const nextRouterAdapter = ({ router, pathname }: {
-    router: AppRouterInstance; pathname: string;
-  }): GuideRouter => ({ navigate: (path) => router.push(path), pathname });
-  ```
 
 ## 15. Tests
 
@@ -504,5 +498,5 @@ React : `GuideRoot` (router, pathname), `useGuide` (sélecteur), `useGuideAnchor
 | **1 — Core** | step, guide, `onPage`, options, manager (état, transitions, lifecycle, route, missing, dismissible, erreurs, records, storage, événements, clavier) — sans DOM réel | package vanilla testé à 100 % |
 | **2 — DOM** | résolution et attente des cibles, suivi, scroll, lock, `defaultPlacement`, `spotlightPath` | vanilla complet |
 | **3 — React** | `/react` complet | bindings testés |
-| **4 — Tour** | registry `tour-frame`, `guide-spotlight`, `welcome-dialog`, `next-router-adapter` ; page de docs ; catalogue ; changeset | **première publication** |
+| **4 — Tour** | registry `tour-frame`, `guide-spotlight`, `welcome-dialog` ; entrées `/next` et `/tanstack-router` ; page de docs ; catalogue ; changeset | **première publication** |
 | Plus tard | adapter floating-ui, adapter React Router, helpers Playwright (`/testing`), spotlight arrondi, item `announcement` | — |

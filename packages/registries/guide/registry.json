@@ -43,19 +43,6 @@
           "type": "registry:component"
         }
       ]
-    },
-    {
-      "name": "next-router-adapter",
-      "type": "registry:lib",
-      "title": "nextRouterAdapter",
-      "description": "Connects the guide manager to the Next.js App Router (router.push and usePathname).",
-      "dependencies": ["@ui-registries/guide"],
-      "files": [
-        {
-          "path": "registry/base-nova/guide/next-router-adapter.ts",
-          "type": "registry:lib"
-        }
-      ]
     }
   ]
 }

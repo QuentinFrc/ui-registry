@@ -2,7 +2,7 @@
 
 Guide users through your UI: steps anchored on elements, ordered into guides that can cross pages, with lifecycle hooks and persistence.
 
-> Status: alpha. The vanilla entry (core, DOM, placement, spotlight), the React bindings (`@ui-registries/guide/react`) and the registry items (tour frame, spotlight, welcome dialog, Next.js router adapter) are available. API may change.
+> Status: alpha. The vanilla entry (core, DOM, placement, spotlight), the React bindings (`@ui-registries/guide/react`), the router entries (`/next`, `/tanstack-router`) and the registry items (tour frame, spotlight, welcome dialog) are available. API may change.
 
 ## Install
 
@@ -145,6 +145,17 @@ function Veil() {
 
 `useGuide(selector?)` returns the state (or the selected slice) with `start`, `next`, `prev`, `goTo`, `end`, `dismiss` and `resetRecord`; `useGuide((state) => state.run)` follows the current run. `next`, `prev`, `goTo` and `end` act on that run: they take no guide id. `useGuideAnchor` also takes `lifecycle` (local hooks) and `enabled`.
 
+`useGuideRouter()` gives `GuideRoot` its router, from the entry of yours (an optional peer dependency):
+
+```tsx
+import { useGuideRouter } from "@ui-registries/guide/next"; // App Router
+import { useGuideRouter } from "@ui-registries/guide/tanstack-router";
+
+<GuideRoot manager={guides} router={useGuideRouter()}>
+```
+
+Any other router: `{ pathname, navigate }`, as above. TanStack Router: call it in the root route, under the `RouterProvider`; with a `basepath`, write the routes of the guides without it.
+
 `GuideRoot` pushes the router and its pathname in a layout effect, which runs after the layout effects of its children: start guides from events or `useEffect`, not from a child's `useLayoutEffect` on its first commit (a route would find no router yet).
 
 ## Registry
@@ -153,21 +164,16 @@ The shadcn registry ships the visible parts for base-nova (Base UI), built on th
 
 | Item | Role |
 | --- | --- |
-| `tour-frame` | `TourFrame`: Frame of the run (`Card` + `Button`): content, "Step 1 of 3", Skip / Previous / Next / Finish. Skip is hidden when the step is not dismissible. Props: `labels`, `stepLabel`, `className`. Also `TourTitle` / `TourDescription`, which set the aria ids. |
+| `tour-frame` | `TourFrame`: Frame of the run (`Card` + `Button`): content, "Step 1 of 3", Skip / Previous / Next / Finish. Skip is hidden when the step is not dismissible. Props: `labels` (the buttons and `step`, the counter; `step: null` hides it), `className`. Also `TourTitle` / `TourDescription`, which set the aria ids. |
 | `guide-spotlight` | `GuideSpotlight`: `bg-black/50` veil with one hole per target; a click dismisses the run (`closeOnClick`, default `true`). |
 | `welcome-dialog` | `WelcomeDialog`: `AlertDialog` proposing a guide once hydrated: Start, or Resume / Start over for an in-progress record, and Skip. |
-| `next-router-adapter` | `nextRouterAdapter({ router, pathname })` for the App Router. |
 
 ```sh
 pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/welcome-dialog.json
-pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/next-router-adapter.json
 ```
 
 ```tsx
-<GuideRoot
-  manager={guides}
-  router={nextRouterAdapter({ router: useRouter(), pathname: usePathname() })}
->
+<GuideRoot manager={guides} router={useGuideRouter()}>
   {children}
   <GuideSpotlight />
   <TourFrame labels={{ finish: "Got it" }} />
