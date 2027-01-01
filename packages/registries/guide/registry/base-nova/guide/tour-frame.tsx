@@ -6,11 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
+export interface StepLabelMeta {
+  current: number;
+  total: number;
+}
+
 export interface TourFrameLabels {
   finish: ReactNode;
   next: ReactNode;
   previous: ReactNode;
   skip: ReactNode;
+  /** The counter, "Step 1 of 3" by default; `null` hides it. */
+  step: ((meta: StepLabelMeta) => ReactNode) | null;
 }
 
 const DEFAULT_LABELS: TourFrameLabels = {
@@ -18,22 +25,13 @@ const DEFAULT_LABELS: TourFrameLabels = {
   previous: "Previous",
   next: "Next",
   finish: "Finish",
+  step: ({ current, total }) => `Step ${current} of ${total}`,
 };
-
-const defaultStepLabel = ({ current, total }: StepLabelMeta) =>
-  `Step ${current} of ${total}`;
-
-export interface StepLabelMeta {
-  current: number;
-  total: number;
-}
 
 export interface TourFrameProps {
   className?: string;
-  /** Button labels; English by default. */
+  /** Texts of the buttons and of the counter; English by default. */
   labels?: Partial<TourFrameLabels>;
-  /** "Step 1 of 3" by default; `null` hides it. */
-  stepLabel?: ((meta: StepLabelMeta) => ReactNode) | null;
 }
 
 /**
@@ -41,11 +39,7 @@ export interface TourFrameProps {
  * Skip / Previous / Next / Finish controls. Mount once, inside `<GuideRoot>`,
  * next to `<GuideSpotlight />`.
  */
-export function TourFrame({
-  className,
-  labels,
-  stepLabel = defaultStepLabel,
-}: TourFrameProps) {
+export function TourFrame({ className, labels }: TourFrameProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
   return (
     <GuideFrame>
@@ -62,12 +56,12 @@ export function TourFrame({
           size="sm"
         >
           <CardContent className="flex flex-col gap-2">
-            {stepLabel ? (
+            {text.step ? (
               <p
                 className="text-muted-foreground text-xs"
                 data-slot="tour-frame-step"
               >
-                {stepLabel({ current: frame.index + 1, total: frame.total })}
+                {text.step({ current: frame.index + 1, total: frame.total })}
               </p>
             ) : null}
             <frame.Content />

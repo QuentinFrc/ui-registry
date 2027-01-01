@@ -2,14 +2,16 @@ import { defineConfig, type Options } from "tsup";
 
 type Plugin = NonNullable<Options["plugins"]>[number];
 
+const CLIENT_ENTRY = /(^|\/)(react|next|tanstack-router)\.js$/;
+
 /**
- * `"use client"` on the React entry only: the vanilla entry (and the chunk
- * both entries share) stays usable from server code.
+ * `"use client"` on the React entries only: the vanilla entry (and the chunk
+ * the entries share) stays usable from server code.
  */
 const useClient: Plugin = {
   name: "use-client",
   renderChunk(code, chunk) {
-    if (!chunk.path.endsWith("react.js")) {
+    if (!CLIENT_ENTRY.test(chunk.path)) {
       return;
     }
     const map =
@@ -21,7 +23,12 @@ const useClient: Plugin = {
 };
 
 export default defineConfig({
-  entry: { index: "src/index.ts", react: "src/react/index.ts" },
+  entry: {
+    index: "src/index.ts",
+    react: "src/react/index.ts",
+    next: "src/react/next.ts",
+    "tanstack-router": "src/react/tanstack-router.ts",
+  },
   format: ["esm"],
   dts: true,
   sourcemap: true,
@@ -29,6 +36,6 @@ export default defineConfig({
   // Rollup tree shaking would drop the "use client" directive.
   treeshake: false,
   target: "es2022",
-  external: ["react", "react-dom"],
+  external: ["react", "react-dom", "next", "@tanstack/react-router"],
   plugins: [useClient],
 });

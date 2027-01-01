@@ -12,4 +12,13 @@ pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/tour-frame.json
 pnpm dlx shadcn@latest add https://ui-registry.com/r/guide/guide-spotlight.json
 ```
 
-The npm package has two entries: `@ui-registries/guide`, the vanilla core (zero dependencies), and `@ui-registries/guide/react`, headless React 19 bindings. The shadcn registry ships the visible parts, as files you own once installed: `tour-frame`, `guide-spotlight`, `welcome-dialog` and `next-router-adapter`.
+The npm package has four entries:
+
+- `@ui-registries/guide`: the vanilla core, zero dependencies.
+- `@ui-registries/guide/react`: headless React 19 bindings.
+- `@ui-registries/guide/next`: `useGuideRouter()` for the Next.js App Router.
+- `@ui-registries/guide/tanstack-router`: `useGuideRouter()` for TanStack Router.
+
+The routers are optional peer dependencies: only the entry you import needs its router.
+
+The shadcn registry ships the visible parts, as files you own once installed: `tour-frame`, `guide-spotlight` and `welcome-dialog`.

@@ -24,17 +24,15 @@ export const guides = createGuideManager({ guides: [onboarding] });
 ```tsx
 // app/providers.tsx
 "use client";
+import { useGuideRouter } from "@ui-registries/guide/next";
 import { GuideRoot } from "@ui-registries/guide/react";
-import { usePathname, useRouter } from "next/navigation";
 import { GuideSpotlight } from "@/components/guide-spotlight";
 import { TourFrame } from "@/components/tour-frame";
-import { nextRouterAdapter } from "@/lib/next-router-adapter";
 import { guides } from "@/lib/guides";
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const router = nextRouterAdapter({ router: useRouter(), pathname: usePathname() });
   return (
-    <GuideRoot manager={guides} router={router}>
+    <GuideRoot manager={guides} router={useGuideRouter()}>
       {children}
       <GuideSpotlight />
       <TourFrame />

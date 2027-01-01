@@ -209,7 +209,7 @@ describe("TourFrame and GuideSpotlight", () => {
   });
 
   it("takes labels and hides the counter", async () => {
-    await setup({ labels: { next: "Suivant" }, stepLabel: null });
+    await setup({ labels: { next: "Suivant", step: null } });
     expect(button("Suivant")).toBeDefined();
     expect(screen.queryByText("Step 1 of 2")).toBeNull();
   });
