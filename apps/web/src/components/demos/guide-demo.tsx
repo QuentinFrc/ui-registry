@@ -218,7 +218,7 @@ function GuideLayer() {
 }
 
 export function GuideDemo() {
-  // The pages live in memory here. In an app: `nextRouterAdapter`.
+  // The pages live in memory here. In an app, pass your own router.
   const [pathname, setPathname] = useState<string>("/projects");
 
   // Leaving the docs page (browser back) ends the tour.
