@@ -11,6 +11,7 @@ Early. Published to npm under the `@ui-registries` scope (`@ui-registry` is take
 | Package | |
 | --- | --- |
 | [`@ui-registries/pdf`](./packages/pdf) | React primitives for PDF generation with react-pdf and Tailwind classes |
+| [`@ui-registries/guide`](./packages/guide) | Guided tours: anchored steps that cross pages, headless core and React bindings |
 | [`@ui-registries/flash`](./packages/flash) | Flash messages encoded in the URL, surviving a redirect |
 | [`@ui-registries/swappable`](./packages/swappable) | Swap component implementations by variant, with typed slots |
 
@@ -20,7 +21,7 @@ Early. Published to npm under the `@ui-registries` scope (`@ui-registry` is take
 apps/
   web/                    # ui-registry.com — Next.js 16 + MDX
 packages/
-  pdf/ flash/ swappable/  # npm packages (@ui-registries/*)
+  pdf/ guide/ flash/ swappable/  # npm packages (@ui-registries/*)
   ui/                     # internal shadcn-compatible component pool
   registries/             # shadcn registry build pipeline
     kit/                  # the component kit — shadcn upgraded, source of truth
